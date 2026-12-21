@@ -1,5 +1,5 @@
 // CR-2026-010 phase 4a: the app as teachers get it on GitHub Pages. Served over HTTP under a sub-path, no window.claude.
-// AC-OPS-10, AC-OPS-12, AC-RPT-10..12, AC-STO-18..20. (AC-OPS-11 = the workflow itself.)
+// AC-OPS-10, AC-OPS-12, AC-RPT-08, AC-RPT-10..12, AC-STO-02, AC-STO-18..20. (AC-OPS-11 = the workflow itself.)
 const nodeTest = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('http');
@@ -151,21 +151,39 @@ test('AC-STO-19 đóng trình duyệt rồi mở lại: bài và kết quả cò
   await b.ctx.close();
 });
 
-test('AC-STO-20 dữ liệu gắn với trình duyệt: trình duyệt khác không thấy, bộ nhớ đầy thì báo lỗi', async () => {
+test('AC-STO-02 dữ liệu gắn với trình duyệt: trình duyệt khác không thấy, cùng trình duyệt thì thấy chung', async () => {
   const a = await open({ exams: [EX] }), b = await open();
   assert.equal(await a.page.locator('.exam-item').count(), 1);
   assert.equal(await b.page.locator('.exam-item').count(), 0);
-  await b.page.evaluate(() => { Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); }; });
-  await b.page.click('[data-act="new"]'); await b.page.fill('#fName', 'Bài X'); await b.page.click('[data-act="createExam"]');
-  await H.waitToast(b.page, 'Không lưu được vào bộ nhớ trình duyệt.');
-  // same for grading: "Đã lưu SBD…" must not hide the failure
-  await a.page.evaluate(() => { Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); }; });
-  await H.openExam(a.page, EX.name); await H.scanAndSave(a.page, cfg, '003', KEY);
-  await H.waitToast(a.page, 'Không lưu được vào bộ nhớ trình duyệt.');
+  const a2 = await a.ctx.newPage(); await a2.goto(base); await H.waitReady(a2);
+  assert.equal(await a2.locator('.exam-item').count(), 1);
   await a.ctx.close(); await b.ctx.close();
 });
 
-test('bản artifact không có downloads: vẫn báo ERR-RPT-503-02 như 1.2-dev, không tải bằng trình duyệt, không xin persist', async () => {
+test('AC-STO-20 bộ nhớ đầy khi tạo bài hoặc lưu kết quả → chỉ hiện ERR-SYS-507-01, dữ liệu cũ còn nguyên', async () => {
+  const full = () => { Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); }; };
+  const FULL = 'Không lưu được vào bộ nhớ trình duyệt.';
+  const { ctx, page } = await open({ exams: [EX] });
+  const before = await H.ls(page, 'omr-exams-v1');
+  await page.evaluate(full);
+  await page.click('[data-act="new"]'); await page.fill('#fName', 'Bài X'); await page.click('[data-act="createExam"]');
+  await page.waitForTimeout(100); assert.equal(await H.toastText(page), FULL);
+  await page.click('[data-act="home"]'); await H.openExam(page, EX.name);
+  await H.scanAndSave(page, cfg, '003', KEY);          // "Đã lưu SBD…" must not hide the failure
+  await page.waitForTimeout(100); assert.equal(await H.toastText(page), FULL);
+  assert.deepEqual(await H.ls(page, 'omr-exams-v1'), before);
+  await ctx.close();
+});
+
+test('AC-RPT-08 không tải được SheetJS → ERR-RPT-503-01', async () => {
+  const { ctx, page } = await open({ exams: [EX] });
+  await ctx.route('**/vendor/**', r => r.abort()); await page.reload(); await H.waitReady(page);
+  await H.openExam(page, EX.name); await H.tab(page, 'Kết quả'); await page.click('[data-act="xlsx"]');
+  await H.waitToast(page, 'Chưa tải được thư viện Excel. Kiểm tra kết nối mạng rồi thử lại.');
+  await ctx.close();
+});
+
+test('AC-RPT-08 bản artifact không có downloads: vẫn báo ERR-RPT-503-02 như 1.2-dev, không tải bằng trình duyệt, không xin persist', async () => {
   const { ctx, page } = await open({ exams: [EX], init: stubPersist(false) + 'window.claude = { use: async () => null };' });
   let dl = 0; page.on('download', () => dl++);
   await H.openExam(page, EX.name); await H.tab(page, 'Kết quả');
