@@ -1,0 +1,7 @@
+node_modules/
+_site/
+# Tài liệu nội bộ và dữ liệu xuất ra không được vào repo public
+docs/
+*.xlsx
+*.csv
+cham-trac-nghiem-sao-luu-*.json

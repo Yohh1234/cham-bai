@@ -1,0 +1,70 @@
+# Chạy H1 (2 viewport, có và không có kho tài khoản) và TC-SCN-901; chỉ triển khai GitHub Pages khi tất cả đạt.
+name: Kiểm thử và triển khai
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "390×844, có kho", w: 390, h: 844, account: 1 }
+          - { name: "390×844, không có kho", w: 390, h: 844, account: 0 }
+          - { name: "1280×800, có kho", w: 1280, h: 800, account: 1 }
+          - { name: "1280×800, không có kho", w: 1280, h: 800, account: 0 }
+          - { name: "TC-SCN-901", sim: true }
+    name: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps --only-shell chromium
+      - if: ${{ !matrix.sim }}
+        run: node --test --test-concurrency=2 tests/*.test.js
+        env:
+          H1_W: ${{ matrix.w }}
+          H1_H: ${{ matrix.h }}
+          H1_ACCOUNT: ${{ matrix.account }}
+      - if: ${{ matrix.sim }}
+        run: node tests/sim/run-sim.js --check
+
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+      contents: read
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+      - name: Chỉ lấy các file của app, không đưa tests lên trang
+        run: |
+          mkdir _site
+          cp -r index.html manifest.webmanifest icons vendor _site/
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v5

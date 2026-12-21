@@ -1,0 +1,1622 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Chấm trắc nghiệm bằng camera</title>
+<meta name="claude:search" content="Web app chấm bài trắc nghiệm bằng camera điện thoại cho giáo viên. Tạo khối phiếu tô bóng có số báo danh để chèn vào đề, nhập hoặc quét đáp án, chụp bài làm để hệ thống đọc từng câu, tính số câu đúng và điểm, rồi xuất bảng điểm Excel. Giao diện tông hồng và trắng như một cuốn sổ chấm, điểm viết tay màu đỏ; trên máy tính có danh sách bài ở khung trái. Còn gọi là OMR, máy chấm trắc nghiệm, phiếu tô bóng.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Patrick+Hand&display=swap" rel="stylesheet">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Chấm bài">
+<meta name="theme-color" content="#FFF5F8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1C1117" media="(prefers-color-scheme: dark)">
+<script src="vendor/xlsx.full.min.js"></script>
+<style>
+/* CR-2026-009 §3.1: "Sổ chấm" identity, pink and white. Contrast measured (WCAG 2.1). */
+:root{
+  --page:#FFF5F8; --paper:#FFFFFF; --ink:#3A1F2D; --muted:#7A5566; --line:#F3D3DF; --rule:#F7DDE7; --margin:#F29BB8;
+  --primary:#C2185B; --primary-soft:#FCE4EC; --on-primary:#FFFFFF;
+  --pen:#B3261E; --pen-soft:#FDECEB; --green:#1F7A4B; --green-soft:#EAF6EF; --amber:#8A5A0B; --amber-soft:#FBF0DC;
+  --shadow:0 1px 2px rgba(58,31,45,.06);
+  --hand:"Patrick Hand","Comic Sans MS",cursive;
+  --ui:"Be Vietnam Pro",system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+  color-scheme:light;
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px);
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --page:#1C1117; --paper:#2A1A22; --ink:#F7E9EF; --muted:#CBA9B8; --line:#4A2E3B; --rule:#4A2E3B; --margin:#7A3A55;
+    --primary:#F48FB1; --primary-soft:#4A2433; --on-primary:#2A1A22;
+    --pen:#FF8A80; --pen-soft:#3A1E22; --green:#5ACB8C; --green-soft:#16332A; --amber:#E6B45E; --amber-soft:#3A2D16;
+    --shadow:none; color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --page:#1C1117; --paper:#2A1A22; --ink:#F7E9EF; --muted:#CBA9B8; --line:#4A2E3B; --rule:#4A2E3B; --margin:#7A3A55;
+  --primary:#F48FB1; --primary-soft:#4A2433; --on-primary:#2A1A22;
+  --pen:#FF8A80; --pen-soft:#3A1E22; --green:#5ACB8C; --green-soft:#16332A; --amber:#E6B45E; --amber-soft:#3A2D16;
+  --shadow:none; color-scheme:dark;
+}
+*,*::before,*::after{box-sizing:inherit}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;font-family:var(--ui);font-size:16px;line-height:1.5;color:var(--ink);background:var(--page);min-height:100vh}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--paper)}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.wrap{max-width:600px;margin:0 auto;padding:0 16px 48px}
+
+claude-header,.topbar{
+  position:sticky;top:env(safe-area-inset-top,0px);z-index:5;display:flex;align-items:center;gap:8px;
+  background:var(--paper);border-bottom:1px solid var(--line);padding:8px 16px;min-height:56px;
+}
+.topbar-in{display:flex;align-items:center;gap:10px;max-width:600px;width:100%;margin:0 auto}
+.topbar-in.wide{max-width:1280px;justify-content:space-between}
+.topbar h1{font-size:17px;font-weight:700;margin:0;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.brand{font-family:var(--hand);font-size:24px;line-height:1.2;color:var(--pen);background:none;border:0;padding:4px 0;min-height:44px}
+.iconbtn{border:0;background:transparent;width:44px;height:44px;border-radius:10px;display:grid;place-items:center;color:var(--ink);flex:none}
+.iconbtn:hover{background:var(--primary-soft)}
+.iconbtn svg{width:22px;height:22px}
+
+/* Two panes, CR-2026-009 UI-01 (rendered only when the window is ≥ 960 px) */
+.shell{display:grid;grid-template-columns:320px minmax(0,1fr);gap:24px;max-width:1280px;margin:0 auto;padding:24px 24px 48px;align-items:start}
+.side{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:12px}
+.side-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 6px 8px}
+.side-head h2{font-size:16px;margin:0}
+.side .mode-note{margin:12px 6px 4px;text-align:left}
+.pane{min-width:0}
+.pane-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:6px}
+.pane-head h1{font-size:26px;line-height:1.25;margin:0}
+.pane-head .sub{margin:4px 0 0}
+.stamp{font-weight:700;border:2px solid var(--ink);border-radius:6px;padding:3px 12px;white-space:nowrap}
+.pane-empty{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:56px 24px;text-align:center;color:var(--muted)}
+
+/* Notebook tabs with step status, UI-02 */
+.tabs{display:flex;gap:4px;overflow-x:auto;padding:12px 0 0 8px;scrollbar-width:none;position:relative}
+.tabs::-webkit-scrollbar{display:none}
+.tab{flex:none;min-width:120px;display:flex;align-items:center;gap:8px;text-align:left;border:1px solid var(--line);border-bottom:0;background:var(--primary-soft);border-radius:10px 10px 0 0;padding:8px 12px 8px 10px;color:var(--ink);min-height:52px}
+.shell .tab{flex:1 1 0;min-width:0}
+.tab .tn{flex:none;width:24px;height:24px;border-radius:50%;border:1px solid var(--ink);display:grid;place-items:center;font-size:12px;font-weight:700;background:var(--paper)}
+.tab .tl{display:flex;flex-direction:column;min-width:0}
+.tab .tt{font-size:14px;white-space:nowrap}
+.tab .ts{font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tab[aria-selected="true"]{background:var(--paper)}
+.tab[aria-selected="true"] .tt{font-weight:600}
+.tab[aria-selected="true"] .tn{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
+.tabs + .sheet{margin-top:0;border-top-left-radius:4px}
+
+.sheet{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:18px;margin-top:14px;box-shadow:var(--shadow)}
+.shell .sheet{padding:24px 28px}
+.sheet h2{font-size:18px;margin:0 0 4px;font-weight:700}
+.sub{color:var(--muted);font-size:14px;margin:0 0 12px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.grow{flex:1}
+label.f{display:block;font-size:14px;font-weight:500;margin:12px 0 6px}
+.inp{width:100%;border:1.5px solid var(--line);background:var(--paper);border-radius:10px;padding:11px 14px;font-size:16px}
+.inp:focus{outline:2px solid var(--primary);outline-offset:0;border-color:transparent}
+.hint{font-size:13px;color:var(--muted);margin-top:6px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}
+
+.btn{border:1.5px solid var(--ink);background:var(--paper);border-radius:12px;padding:11px 18px;font-weight:700;font-size:15px;display:inline-flex;align-items:center;gap:8px;justify-content:center;min-height:44px}
+.btn:hover{background:var(--primary-soft)}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
+.btn.primary:hover{filter:brightness(1.06)}
+.btn.danger{color:var(--pen);border-color:var(--pen)}
+.dialog .btn.danger{background:var(--pen);color:var(--on-primary)}
+.btn.wide{width:100%}
+.btn[disabled]{opacity:.5;cursor:not-allowed}
+.btn svg{width:20px;height:20px}
+.big-capture{display:flex;flex-direction:column;gap:10px;margin-top:6px}
+.big-capture .btn{padding:16px;font-size:17px;border-radius:14px}
+
+/* Exam list, FR-OMR-EXM-004 + UI-03 */
+.list{list-style:none;margin:0;padding:0}
+.exam-item{display:flex;gap:12px;align-items:flex-start;padding:12px 12px 12px 14px;border-left:2px solid var(--margin);border-bottom:1px solid var(--rule);cursor:pointer}
+.exam-item:last-child{border-bottom:0}
+.side .exam-item{border-bottom:0;border-radius:10px;margin:2px 0}
+.side .exam-item.sel{background:var(--primary-soft);box-shadow:inset 0 0 0 1.5px var(--primary)}
+.exam-item:hover{background:var(--primary-soft)}
+.exam-item .t{font-weight:600;line-height:1.35}
+.exam-item .m{font-size:13.5px;color:var(--muted)}
+.exam-item .nx{font-size:13px;font-weight:500;color:var(--primary)}
+.exam-item .nx.warn{color:var(--amber)}
+.side-r{display:flex;flex-direction:column;align-items:flex-end;gap:8px;flex:none}
+.code{font-size:12px;font-weight:700;border:1.5px solid var(--ink);border-radius:5px;padding:0 6px;white-space:nowrap}
+.count{font-size:19px;font-weight:700;min-width:32px;text-align:right;line-height:1.2}
+.empty{text-align:center;padding:28px 8px;color:var(--muted)}
+.empty p{margin:6px 0 16px}
+
+.note{border-radius:10px;padding:10px 12px;font-size:14px;margin-top:10px}
+.note.warn{background:var(--amber-soft);color:var(--amber)}
+.note.err{background:var(--pen-soft);color:var(--pen)}
+.note.ok{background:var(--green-soft);color:var(--green)}
+.note.info{background:var(--primary-soft);color:var(--primary)}
+
+.tpl{background:#fff;border:1px dashed var(--line);border-radius:10px;padding:8px;overflow-x:auto}
+.tpl svg{display:block;width:100%;height:auto;min-width:300px}
+
+.keygrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px 24px}
+.krow{display:flex;align-items:center;gap:6px}
+.krow .n{width:28px;text-align:right;font-weight:600;font-size:14px;margin-right:2px;color:var(--muted);font-variant-numeric:tabular-nums}
+.bub{width:36px;height:36px;border-radius:50%;border:1.5px solid var(--line);background:var(--paper);font-size:14px;font-weight:600;color:var(--ink);padding:0}
+.bub[aria-pressed="true"]{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
+
+/* Results as a gradebook */
+table.t{width:100%;border-collapse:separate;border-spacing:0;font-size:15px}
+table.t th{text-align:left;font-weight:700;font-size:13px;padding:8px 10px;border-bottom:2px solid var(--ink)}
+table.t td{padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:middle}
+table.t th:first-child,table.t td:first-child{border-left:2px solid var(--margin);padding-left:14px}
+table.t tr.click{cursor:pointer}
+table.t tr.click:hover td{background:var(--primary-soft)}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.scroll-x{overflow-x:auto}
+.score-s{font-family:var(--hand);font-size:24px;color:var(--pen);line-height:1}
+.flag{display:inline-block;font-size:12px;font-weight:700;border-radius:6px;padding:0 6px;background:var(--amber-soft);color:var(--amber);border:1px dashed var(--amber)}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:0;margin-bottom:14px;border-top:2px solid var(--ink)}
+.stat{padding:10px 4px;border-bottom:1px solid var(--rule)}
+.stat b{display:block;font-size:22px;font-weight:700;line-height:1.2}
+.stat span{font-size:13px;color:var(--muted)}
+
+/* Review overlay */
+.review{position:fixed;inset:0;z-index:20;background:var(--paper);overflow-y:auto;-webkit-overflow-scrolling:touch}
+.review .topbar{position:sticky}
+.photo{position:relative;background:#2E3440;border-radius:12px;overflow:hidden;margin-top:12px}
+.photo canvas{display:block;width:100%;height:auto}
+.verdict{display:flex;align-items:center;gap:16px;margin-top:14px}
+.ring{width:96px;height:96px;flex:none;display:grid;place-items:center;position:relative}
+.ring svg{position:absolute;inset:0;width:100%;height:100%}
+.ring b{font-family:var(--hand);font-weight:400;font-size:44px;color:var(--pen);line-height:1;position:relative;padding-top:4px}
+.verdict .v1{font-size:19px;font-weight:700}
+.verdict .v2{color:var(--muted);font-size:14px}
+
+/* Question filter, UI-04 */
+.filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;background:var(--primary-soft);border-radius:10px;padding:3px;margin-top:12px;max-width:440px}
+.fbtn{border:0;background:transparent;border-radius:8px;min-height:44px;font-size:14px;color:var(--ink);padding:4px}
+.fbtn[aria-pressed="true"]{background:var(--paper);font-weight:600;box-shadow:0 1px 2px rgba(58,31,45,.15)}
+.fbtn[disabled]{opacity:.45;cursor:not-allowed}
+
+.chips{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:6px;margin-top:10px}
+.shell .chips{grid-template-columns:repeat(auto-fill,minmax(124px,1fr))}
+.chip{border:1px solid var(--line);border-radius:10px;padding:6px 8px;background:var(--paper);text-align:left;font-size:13px;line-height:1.3;min-height:48px}
+.chip b{font-size:14px}
+.chip.ok{border-color:color-mix(in srgb,var(--green) 35%,transparent);background:var(--green-soft);color:var(--green)}
+.chip.bad{border:1.5px solid var(--pen);background:var(--pen-soft);color:var(--pen)}
+.chip.unsure{border:1.5px dashed var(--amber);background:var(--amber-soft);color:var(--amber)}
+.chip .s{display:block;font-size:12px}
+.chips-empty{grid-column:1/-1;color:var(--muted);font-size:14px;padding:8px 2px}
+
+/* Inline picker, UI-05: placed right under the row of the chosen question */
+.picker{grid-column:1/-1;display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:8px;padding:8px 10px;border-radius:10px;background:var(--primary-soft)}
+.chips .picker{margin-top:0}
+.picker .lbl{font-weight:500;font-size:14px;margin-right:2px}
+.picker .bub{width:44px;height:44px;border:1.5px solid var(--ink);font-size:16px;font-weight:700}
+.picker .btn{min-height:44px}
+.actions{position:sticky;bottom:0;background:var(--paper);border-top:1px solid var(--line);padding:12px 16px calc(12px + env(safe-area-inset-bottom,0px));display:flex;gap:10px;margin-top:20px}
+.actions .btn{flex:1}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:10px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px;vertical-align:-1px}
+.busy{display:flex;flex-direction:column;align-items:center;gap:14px;padding:60px 20px;color:var(--muted)}
+.spin{width:40px;height:40px;border-radius:50%;border:4px solid var(--primary-soft);border-top-color:var(--primary);animation:sp 0.8s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation-duration:2.5s}}
+.toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--paper);padding:10px 16px;border-radius:10px;font-size:14px;z-index:40;max-width:90vw}
+.dialog-bg{position:fixed;inset:0;background:rgba(58,31,45,.45);z-index:30;display:grid;place-items:center;padding:16px}
+.dialog{background:var(--paper);border-radius:16px;padding:22px;max-width:420px;width:100%;box-shadow:0 8px 32px rgba(58,31,45,.25)}
+.dialog h3{margin:0 0 8px;font-size:19px}
+.dialog p{margin:0 0 16px;color:var(--muted);font-size:15px}
+.tips{margin:8px 0 0;padding-left:20px;font-size:14px;color:var(--ink)}
+.tips li{margin:4px 0}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+textarea.inp{min-height:180px;font-size:15px;font-family:ui-monospace,Menlo,Consolas,monospace}
+/* M-02: capture buttons in the thumb zone on phones */
+@media (max-width:959px){
+  .big-capture{position:fixed;left:0;right:0;bottom:0;z-index:4;margin:0;background:var(--paper);border-top:1px solid var(--line);padding:14px 16px calc(14px + env(safe-area-inset-bottom,0px))}
+  .wrap:has(.big-capture){padding-bottom:180px}
+  body:has(.big-capture) .toast{bottom:calc(172px + env(safe-area-inset-bottom,0px))}
+}
+.mode-note{font-size:12.5px;color:var(--muted);text-align:center;margin-top:24px}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<input id="fileCapture" type="file" accept="image/*" capture="environment" class="sr" tabindex="-1">
+<input id="filePick" type="file" accept="image/*" multiple class="sr" tabindex="-1">
+<script>
+/* OMR core — layout, template, detection, grading. Pure JS, no deps. */
+(function (root) {
+  'use strict';
+  const OPTS = ['A', 'B', 'C', 'D'];
+  const CODE_ON = 0.50, CODE_OFF = 0.15;   // BR-OMR-016 proposed thresholds, to be fixed after TC-SCN-901 and pilot
+
+  // ---------- Layout (units: mm) ----------
+  function layout(cfg) {
+    const n = Math.max(1, Math.min(100, cfg.n | 0));
+    const digits = Math.max(0, Math.min(6, cfg.digits | 0));
+    const d = 4.2, px = 6.5, py = 6.0, labelW = 7.5, colGap = 4.5;
+    const m = 7, pad = 1.5;
+    const x0 = pad + m + 3;           // content left
+    const yHead = pad + m + 1.5;      // header row top
+    const headH = 7.5;
+    const y1 = yHead + headH;         // first bubble row top
+    const digitLabelW = digits ? 4.5 : 0;
+    const sbdW = digits ? digitLabelW + digits * px : 0;
+    const sbdGap = digits ? 7 : 0;
+    const ansColW = labelW + 4 * px;
+    const maxContentW = 186 - 2 * x0;
+    const colsMax = Math.max(1, Math.floor((maxContentW - sbdW - sbdGap + colGap) / (ansColW + colGap)));
+    const cols = Math.min(colsMax, Math.ceil(n / 10));
+    const rows = Math.ceil(n / cols);
+    const bodyRows = Math.max(rows, digits ? 10 : 0);
+    const contentW = sbdW + sbdGap + cols * ansColW + (cols - 1) * colGap;
+    const W = x0 + contentW + 3 + m + pad;
+    const contentBottom = y1 + bodyRows * py;
+    const v2 = (cfg.layoutVersion | 0) === 2;
+    const guideH = v2 ? 4.0 : 0;                 // layout 2: pen-guidance band between grid and lower markers
+    const H = contentBottom + guideH + 1.5 + m + pad;
+    const mc = m / 2;
+    const markers = [
+      { x: pad + mc, y: pad + mc }, { x: W - pad - mc, y: pad + mc },
+      { x: W - pad - mc, y: H - pad - mc }, { x: pad + mc, y: H - pad - mc }
+    ];
+    const sbd = [];
+    const sbdX0 = x0 + digitLabelW;
+    for (let j = 0; j < digits; j++) {
+      const col = [];
+      for (let r = 0; r < 10; r++) col.push({ x: sbdX0 + j * px + px / 2, y: y1 + r * py + py / 2 });
+      sbd.push(col);
+    }
+    const q = [], qCols = [];
+    const ansX0 = x0 + sbdW + sbdGap;
+    for (let c = 0; c < cols; c++) qCols.push(ansX0 + c * (ansColW + colGap));
+    for (let i = 0; i < n; i++) {
+      const c = Math.floor(i / rows), r = i % rows;
+      const xc = qCols[c];
+      const row = [];
+      for (let o = 0; o < 4; o++) row.push({ x: xc + labelW + o * px + px / 2, y: y1 + r * py + py / 2 });
+      q.push({ row, labelX: xc + labelW - 1.2, y: y1 + r * py + py / 2 });
+    }
+    // Layout 2: exam-code strip, 8 squares of 3.0 mm, 2.0 mm apart (38 mm), centred on the lower marker line, MSB left
+    const code = [];
+    let guide = null;
+    if (v2) {
+      const cs = 3.0, cg = 2.0, xs = W / 2 - (8 * cs + 7 * cg) / 2, yc = H - pad - mc;
+      for (let i = 0; i < 8; i++) code.push({ x: xs + cs / 2 + i * (cs + cg), y: yc });
+      guide = { y0: contentBottom, y1: contentBottom + guideH, x0: pad + m + 1, x1: W - pad - m - 1 };
+    }
+    return { n, digits, d, px, py, m, pad, W, H, x0, yHead, headH, y1, rows, cols, qCols, labelW,
+      sbdX0, digitLabelW, markers, sbd, q, layoutVersion: v2 ? 2 : 1, code, codeSize: 3.0, guide };
+  }
+
+  // ---------- Template SVG ----------
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+  function templateSVG(cfg, title, extra) {
+    const L = layout(cfg);
+    const f = v => (+v).toFixed(2);
+    const out = [];
+    const font = "Arial, Helvetica, sans-serif";
+    out.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${f(L.W)}mm" height="${f(L.H)}mm" viewBox="0 0 ${f(L.W)} ${f(L.H)}">`);
+    out.push(`<rect x="0" y="0" width="${f(L.W)}" height="${f(L.H)}" fill="#fff"/>`);
+    for (const mk of L.markers) out.push(`<rect x="${f(mk.x - L.m / 2)}" y="${f(mk.y - L.m / 2)}" width="${L.m}" height="${L.m}" fill="#000"/>`);
+    const tx = L.pad + L.m + 3, ty = L.pad + L.m / 2 + 1.1;
+    let t1 = String(title || 'PHẦN TRẢ LỜI TRẮC NGHIỆM');
+    const t2 = `Tô kín 1 ô mỗi câu · ${L.n} câu`;
+    const avail = L.W - 2 * (L.pad + L.m + 3) - 2;
+    const em = 0.63; // conservative width of bold capitals, in em
+    const w2 = t2.length * 2.4 * 0.52;
+    let fs = 3.1;
+    const showT2 = t1.length * fs * em + w2 + 4 <= avail;
+    const room = showT2 ? avail - w2 - 4 : avail;
+    fs = Math.min(3.1, room / (t1.length * em));
+    if (fs < 2.2) { fs = 2.2; const maxLen = Math.floor(room / (fs * em)); if (t1.length > maxLen) t1 = t1.slice(0, Math.max(1, maxLen - 1)) + '…'; }
+    out.push(`<text x="${f(tx)}" y="${f(ty)}" font-family="${font}" font-size="${f(fs)}" font-weight="700" fill="#000">${esc(t1)}</text>`);
+    if (showT2) out.push(`<text x="${f(L.W - L.pad - L.m - 3)}" y="${f(ty)}" text-anchor="end" font-family="${font}" font-size="2.4" fill="#444">${t2}</text>`);
+    const r = L.d / 2;
+    const bubble = (p, label) => {
+      out.push(`<circle cx="${f(p.x)}" cy="${f(p.y)}" r="${f(r)}" fill="none" stroke="#000" stroke-width="0.25"/>`);
+      if (label != null) out.push(`<text x="${f(p.x)}" y="${f(p.y + 0.85)}" text-anchor="middle" font-family="${font}" font-size="2.3" fill="#b3b3b3">${label}</text>`);
+    };
+    // SBD
+    if (L.digits) {
+      const bx = L.sbdX0;
+      out.push(`<text x="${f(bx + L.digits * L.px / 2)}" y="${f(L.yHead - 0.6)}" text-anchor="middle" font-family="${font}" font-size="2.4" font-weight="700">SỐ BÁO DANH</text>`);
+      for (let j = 0; j < L.digits; j++) {
+        out.push(`<rect x="${f(bx + j * L.px + 0.6)}" y="${f(L.yHead + 0.8)}" width="${f(L.px - 1.2)}" height="${f(L.headH - 1.8)}" fill="none" stroke="#000" stroke-width="0.25"/>`);
+      }
+      for (let rr = 0; rr < 10; rr++) {
+        out.push(`<text x="${f(L.x0 + 2)}" y="${f(L.y1 + rr * L.py + L.py / 2 + 0.9)}" text-anchor="middle" font-family="${font}" font-size="2.5">${rr}</text>`);
+      }
+      out.push(`<rect x="${f(bx)}" y="${f(L.yHead)}" width="${f(L.digits * L.px)}" height="${f(L.headH + 10 * L.py)}" fill="none" stroke="#000" stroke-width="0.3"/>`);
+      L.sbd.forEach(col => col.forEach((p, k) => bubble(p, k)));
+    }
+    // Answer headers
+    for (const xc of L.qCols) {
+      for (let o = 0; o < 4; o++) {
+        out.push(`<text x="${f(xc + L.labelW + o * L.px + L.px / 2)}" y="${f(L.yHead + L.headH - 1.6)}" text-anchor="middle" font-family="${font}" font-size="3" font-weight="700">${OPTS[o]}</text>`);
+      }
+      out.push(`<line x1="${f(xc)}" y1="${f(L.y1 - 0.2)}" x2="${f(xc + L.labelW + 4 * L.px)}" y2="${f(L.y1 - 0.2)}" stroke="#000" stroke-width="0.25"/>`);
+    }
+    L.q.forEach((qq, i) => {
+      out.push(`<text x="${f(qq.labelX)}" y="${f(qq.y + 1)}" text-anchor="end" font-family="${font}" font-size="2.8" font-weight="700">${i + 1}</text>`);
+      qq.row.forEach((p, o) => bubble(p, OPTS[o]));
+    });
+    if (L.guide) {
+      const msg = 'Tô kín bằng bút chì hoặc mực đen/xanh. Không dùng mực đỏ.', emN = 0.52, avail = L.guide.x1 - L.guide.x0;
+      let gfs = Math.min(2.6, avail / (msg.length * emN)), gt = msg;
+      if (gfs < 2.2) { gfs = 2.2; const maxLen = Math.floor(avail / (gfs * emN)); if (gt.length > maxLen) gt = gt.slice(0, Math.max(1, maxLen - 1)) + '…'; }
+      out.push(`<text x="${f(L.W / 2)}" y="${f(L.guide.y0 + 2.9)}" text-anchor="middle" font-family="${font}" font-size="${f(gfs)}" fill="#000">${esc(gt)}</text>`);
+      const codeVal = cfg.examCode | 0;
+      L.code.forEach((p, i) => {
+        if ((codeVal >> (7 - i)) & 1) out.push(`<rect x="${f(p.x - L.codeSize / 2)}" y="${f(p.y - L.codeSize / 2)}" width="${f(L.codeSize)}" height="${f(L.codeSize)}" fill="#000"/>`);
+      });
+    }
+    if (extra) out.push(extra(L));
+    out.push('</svg>');
+    return out.join('');
+  }
+
+  // ---------- Linear algebra ----------
+  function solve(A, b) {
+    const n = b.length;
+    const M = A.map((row, i) => row.concat([b[i]]));
+    for (let c = 0; c < n; c++) {
+      let p = c;
+      for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
+      if (Math.abs(M[p][c]) < 1e-12) return null;
+      [M[c], M[p]] = [M[p], M[c]];
+      for (let r = 0; r < n; r++) {
+        if (r === c) continue;
+        const k = M[r][c] / M[c][c];
+        for (let k2 = c; k2 <= n; k2++) M[r][k2] -= k * M[c][k2];
+      }
+    }
+    return M.map((row, i) => row[n] / row[i]);
+  }
+  function homography(src, dst) {
+    const A = [], b = [];
+    for (let i = 0; i < 4; i++) {
+      const { x, y } = src[i], { x: u, y: v } = dst[i];
+      A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.push(u);
+      A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); b.push(v);
+    }
+    const h = solve(A, b);
+    if (!h) return null;
+    return h.concat([1]);
+  }
+  function applyH(h, x, y) {
+    const w = h[6] * x + h[7] * y + h[8];
+    return { x: (h[0] * x + h[1] * y + h[2]) / w, y: (h[3] * x + h[4] * y + h[5]) / w };
+  }
+
+  // ---------- Image helpers ----------
+  // img: {w, h, data: Uint8Array gray}
+  function toGray(rgba, w, h) {
+    const g = new Uint8Array(w * h);
+    for (let i = 0, j = 0; i < g.length; i++, j += 4) g[i] = (rgba[j] * 3 + rgba[j + 1]) >> 2; // red-weighted: blue ink stays dark, red marks fade
+    return { w, h, data: g };
+  }
+  function integral(img) {
+    const { w, h, data } = img;
+    const I = new Float64Array((w + 1) * (h + 1));
+    for (let y = 0; y < h; y++) {
+      let s = 0;
+      for (let x = 0; x < w; x++) {
+        s += data[y * w + x];
+        I[(y + 1) * (w + 1) + x + 1] = I[y * (w + 1) + x + 1] + s;
+      }
+    }
+    return I;
+  }
+  function binarize(img, win, k) {
+    const { w, h, data } = img;
+    const I = integral(img);
+    const out = new Uint8Array(w * h);
+    const r = win >> 1, W1 = w + 1;
+    for (let y = 0; y < h; y++) {
+      const y0 = Math.max(0, y - r), y2 = Math.min(h, y + r + 1);
+      for (let x = 0; x < w; x++) {
+        const x0 = Math.max(0, x - r), x2 = Math.min(w, x + r + 1);
+        const s = I[y2 * W1 + x2] - I[y0 * W1 + x2] - I[y2 * W1 + x0] + I[y0 * W1 + x0];
+        const mean = s / ((x2 - x0) * (y2 - y0));
+        out[y * w + x] = data[y * w + x] < mean * (1 - k) ? 1 : 0;
+      }
+    }
+    return out;
+  }
+  function components(bin, w, h) {
+    const lab = new Int32Array(w * h);
+    const stack = new Int32Array(w * h);
+    const comps = [];
+    let next = 1;
+    for (let i = 0; i < bin.length; i++) {
+      if (!bin[i] || lab[i]) continue;
+      let sp = 0; stack[sp++] = i; lab[i] = next;
+      let area = 0, sx = 0, sy = 0, minx = w, maxx = 0, miny = h, maxy = 0;
+      let pS = -1e9, mS = 1e9, pD = -1e9, mD = 1e9;
+      while (sp) {
+        const p = stack[--sp];
+        const x = p % w, y = (p - x) / w;
+        area++; sx += x; sy += y;
+        if (x < minx) minx = x; if (x > maxx) maxx = x;
+        if (y < miny) miny = y; if (y > maxy) maxy = y;
+        if (x + y > pS) pS = x + y; if (x + y < mS) mS = x + y;
+        if (x - y > pD) pD = x - y; if (x - y < mD) mD = x - y;
+        if (x > 0 && bin[p - 1] && !lab[p - 1]) { lab[p - 1] = next; stack[sp++] = p - 1; }
+        if (x < w - 1 && bin[p + 1] && !lab[p + 1]) { lab[p + 1] = next; stack[sp++] = p + 1; }
+        if (y > 0 && bin[p - w] && !lab[p - w]) { lab[p - w] = next; stack[sp++] = p - w; }
+        if (y < h - 1 && bin[p + w] && !lab[p + w]) { lab[p + w] = next; stack[sp++] = p + w; }
+      }
+      if (area >= 20) {
+        const bw = maxx - minx + 1, bh = maxy - miny + 1;
+        const t1 = Math.max(0, mS - (minx + miny)), t2 = Math.max(0, (maxx + maxy) - pS);
+        const t3 = Math.max(0, (maxx - miny) - pD), t4 = Math.max(0, mD - (minx - maxy));
+        const oct = bw * bh - (t1 * t1 + t2 * t2 + t3 * t3 + t4 * t4) / 2;
+        comps.push({ area, cx: sx / area, cy: sy / area, bw, bh, oct: Math.max(oct, area) });
+      }
+      next++;
+    }
+    return comps;
+  }
+
+  // Candidate squares: solid, compact
+  function squareCandidates(comps, imgArea) {
+    const out = [];
+    for (const c of comps) {
+      if (c.area < 40 || c.area > imgArea * 0.02) continue;
+      const asp = c.bw / c.bh;
+      if (asp < 0.45 || asp > 2.2) continue;
+      // solidity against octagon of extremes (approx convex hull)
+      const fill = c.area / c.oct;
+      if (fill < 0.62) continue;
+      // squareness: square → axis vs diagonal extents differ; circle → equal. Keep both, score later.
+      out.push(c);
+    }
+    out.sort((a, b) => b.area - a.area);
+    return out.slice(0, 24);
+  }
+
+  function orderCorners(pts) {
+    // TL, TR, BR, BL by sum/diff
+    const s = pts.map(p => p.cx + p.cy), d = pts.map(p => p.cx - p.cy);
+    const iTL = s.indexOf(Math.min(...s)), iBR = s.indexOf(Math.max(...s));
+    const iTR = d.indexOf(Math.max(...d)), iBL = d.indexOf(Math.min(...d));
+    const set = new Set([iTL, iTR, iBR, iBL]);
+    if (set.size !== 4) return null;
+    return [pts[iTL], pts[iTR], pts[iBR], pts[iBL]];
+  }
+  const dist = (a, b) => Math.hypot(a.cx - b.cx, a.cy - b.cy);
+  function cross(o, a, b) { return (a.cx - o.cx) * (b.cy - o.cy) - (a.cy - o.cy) * (b.cx - o.cx); }
+
+  function findMarkers(comps, L, imgArea) {
+    const cand = squareCandidates(comps, imgArea);
+    const tW = L.markers[1].x - L.markers[0].x, tH = L.markers[3].y - L.markers[0].y;
+    const tAsp = tW / tH;
+    let best = null;
+    const N = cand.length;
+    for (let a = 0; a < N; a++) for (let b = a + 1; b < N; b++) for (let c = b + 1; c < N; c++) for (let e = c + 1; e < N; e++) {
+      const set = [cand[a], cand[b], cand[c], cand[e]];
+      const areas = set.map(p => p.area);
+      const amax = Math.max(...areas), amin = Math.min(...areas);
+      if (amax / amin > 3.2) continue;
+      const q = orderCorners(set);
+      if (!q) continue;
+      // convex & consistent winding
+      let neg = 0, pos = 0;
+      for (let i = 0; i < 4; i++) { const v = cross(q[i], q[(i + 1) % 4], q[(i + 2) % 4]); if (v > 0) pos++; else neg++; }
+      if (pos !== 4) continue;
+      const top = dist(q[0], q[1]), bot = dist(q[3], q[2]), lef = dist(q[0], q[3]), rig = dist(q[1], q[2]);
+      const r1 = top / bot, r2 = lef / rig;
+      if (r1 < 0.6 || r1 > 1.67 || r2 < 0.6 || r2 > 1.67) continue;
+      const asp = ((top + bot) / 2) / ((lef + rig) / 2);
+      const e0 = Math.abs(Math.log(asp / tAsp)), e1 = Math.abs(Math.log(asp * tAsp));
+      const turned = e1 < e0;               // photo taken rotated by 90°
+      const aspErr = Math.min(e0, e1);
+      if (aspErr > 0.4) continue;
+      // marker size vs block size
+      const scale = ((top + bot) / 2) / (turned ? tH : tW); // px per mm
+      const expSide = L.m * scale;
+      const side = Math.sqrt((areas[0] + areas[1] + areas[2] + areas[3]) / 4);
+      const sizeErr = Math.abs(Math.log(side / expSide));
+      if (sizeErr > 0.55) continue;
+      const score = aspErr * 2 + sizeErr + Math.log(amax / amin) * 0.5 - Math.log(side) - Math.log(top + lef) * 0.3;
+      if (!best || score < best.score) best = { score, q, turned };
+    }
+    return best;
+  }
+
+  function sampleStats(img, cx, cy, rIn, rRing0, rRing1) {
+    const { w, h, data } = img;
+    let sIn = 0, nIn = 0;
+    const ring = [];
+    const R = Math.ceil(rRing1);
+    const x0 = Math.max(0, Math.floor(cx - R)), x1 = Math.min(w - 1, Math.ceil(cx + R));
+    const y0 = Math.max(0, Math.floor(cy - R)), y1 = Math.min(h - 1, Math.ceil(cy + R));
+    const a2 = rIn * rIn, b2 = rRing0 * rRing0, c2 = rRing1 * rRing1;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const dd = (x - cx) * (x - cx) + (y - cy) * (y - cy);
+      const v = data[y * w + x];
+      if (dd <= a2) { sIn += v; nIn++; }
+      else if (dd >= b2 && dd <= c2) ring.push(v);
+    }
+    if (!nIn || ring.length < 4) return 0;
+    ring.sort((p, q) => p - q);
+    const white = ring[Math.floor(ring.length * 0.7)];
+    const mean = sIn / nIn;
+    return Math.max(0, Math.min(1, (white - mean) / Math.max(white, 30)));
+  }
+
+  function readGroup(scores, T) {
+    // scores: number[]; returns {idx|null, status}
+    const lo = T * 0.6;
+    const marked = [], unsure = [];
+    scores.forEach((s, i) => { if (s >= T) marked.push(i); else if (s >= lo) unsure.push(i); });
+    if (marked.length === 1 && unsure.length === 0) return { idx: marked[0], status: 'ok' };
+    if (marked.length === 1) {
+      // one clear + one faint (e.g. erased): accept clear if much darker, flag for review
+      const s1 = scores[marked[0]], s2 = Math.max(...unsure.map(i => scores[i]));
+      return { idx: marked[0], status: s1 > s2 * 1.8 ? 'ok' : 'uncertain' };
+    }
+    if (marked.length > 1) return { idx: null, status: 'multi', marked };
+    if (unsure.length) return { idx: null, status: 'uncertain', marked: unsure };
+    return { idx: null, status: 'blank' };
+  }
+
+  function grayAt(img, x, y) {
+    const xi = Math.round(x), yi = Math.round(y);
+    if (xi < 0 || yi < 0 || xi >= img.w || yi >= img.h) return 255;
+    return img.data[yi * img.w + xi];
+  }
+  function outlineScore(img, H, L) {
+    const pts = [];
+    L.q.forEach(qq => qq.row.forEach(p => pts.push(p)));
+    L.sbd.forEach(c => c.forEach(p => pts.push(p)));
+    const step = Math.max(1, Math.floor(pts.length / 80));
+    const r = L.d / 2;
+    let sum = 0, cnt = 0;
+    for (let i = 0; i < pts.length; i += step) {
+      const p = pts[i];
+      let on = 0, off = 0;
+      for (let a = 0; a < 16; a++) {
+        const c = Math.cos(a * Math.PI / 8), s = Math.sin(a * Math.PI / 8);
+        const p1 = applyH(H, p.x + c * r, p.y + s * r);
+        const p2 = applyH(H, p.x + c * (r + 0.8), p.y + s * (r + 0.8));
+        on += grayAt(img, p1.x, p1.y); off += grayAt(img, p2.x, p2.y);
+      }
+      sum += (off - on) / 16; cnt++;
+    }
+    return cnt ? sum / cnt : 0;
+  }
+
+  // ---------- Scan ----------
+  function scan(img, cfg) {
+    const L = layout(cfg);
+    const minDim = Math.min(img.w, img.h);
+    let win = Math.round(minDim / 7) | 1;
+    let comps = null, found = null;
+    for (const k of [0.25, 0.18, 0.32]) {
+      const bin = binarize(img, win, k);
+      comps = components(bin, img.w, img.h);
+      found = findMarkers(comps, L, img.w * img.h);
+      if (found) break;
+    }
+    if (!found) return { ok: false, error: 'markers' };
+    const q = found.q.map(p => ({ x: p.cx, y: p.cy }));
+    // try the orientations allowed by the quad's aspect; keep the one where printed bubble outlines line up
+    let H = null, dst = null, bestOut = -Infinity;
+    for (const k of (found.turned ? [1, 3] : [0, 2])) {
+      const d2 = [0, 1, 2, 3].map(i => q[(i + k) % 4]);
+      const h2 = homography(L.markers, d2);
+      if (!h2) continue;
+      const o = outlineScore(img, h2, L);
+      if (o > bestOut) { bestOut = o; H = h2; dst = d2; }
+    }
+    if (!H) return { ok: false, error: 'markers' };
+    if (bestOut < 12) return { ok: false, error: 'markers', outline: bestOut };
+    const scaleAt = (p) => {
+      const a = applyH(H, p.x, p.y), b = applyH(H, p.x + 1, p.y), c = applyH(H, p.x, p.y + 1);
+      return { pt: a, s: (Math.hypot(b.x - a.x, b.y - a.y) + Math.hypot(c.x - a.x, c.y - a.y)) / 2 };
+    };
+    let codeScores = null;
+    if (L.layoutVersion === 2) {
+      // darkness at each cell centre (radius 1.0 mm) against paper sampled 2.2–2.8 mm out (clear of neighbours)
+      let code = 0, unreadable = false;
+      codeScores = L.code.map(p => {
+        const { pt, s } = scaleAt(p);
+        const v = sampleStats(img, pt.x, pt.y, 1.0 * s, 2.2 * s, 2.8 * s);
+        code = code * 2 + (v >= CODE_ON ? 1 : 0);
+        if (v > CODE_OFF && v < CODE_ON) unreadable = true;
+        return +v.toFixed(3);
+      });
+      if (unreadable || code === 0 || code === 255) return { ok: false, error: 'examCode', corners: dst, codeScores };
+      if (cfg.examCode != null && code !== cfg.examCode) return { ok: false, error: 'wrongExam', code, corners: dst, codeScores };
+    }
+    const r = L.d / 2;
+    const scoreAt = (p) => {
+      const { pt, s } = scaleAt(p);
+      return { pt, s, v: sampleStats(img, pt.x, pt.y, r * 0.6 * s, (r + 0.55) * s, (r + 1.0) * s) };
+    };
+    const qScores = L.q.map(qq => qq.row.map(scoreAt));
+    const sScores = L.sbd.map(col => col.map(scoreAt));
+    const pxPerMm = scaleAt({ x: L.W / 2, y: L.H / 2 }).s;
+    // adaptive threshold from the sheet's own darkest marks
+    const maxes = qScores.map(r => Math.max(...r.map(o => o.v))).concat(sScores.map(c => Math.max(...c.map(o => o.v))));
+    const sorted = maxes.slice().sort((a, b) => a - b);
+    const top = sorted[Math.floor(sorted.length * 0.75)] || 0;
+    const T = Math.max(0.2, Math.min(0.36, top * 0.5));
+    const answers = qScores.map(row => {
+      const res = readGroup(row.map(o => o.v), T);
+      return { opt: res.idx == null ? null : OPTS[res.idx], status: res.status, marked: res.marked || (res.idx != null ? [res.idx] : []),
+        scores: row.map(o => +o.v.toFixed(3)), pts: row.map(o => o.pt) };
+    });
+    let sbdStatus = 'ok', sbdVal = '';
+    const sbdDigits = sScores.map(col => {
+      const res = readGroup(col.map(o => o.v), T);
+      if (res.status !== 'ok') sbdStatus = 'error';
+      sbdVal += res.idx == null ? '?' : String(res.idx);
+      return { digit: res.idx, status: res.status, pts: col.map(o => o.pt), scores: col.map(o => +o.v.toFixed(3)) };
+    });
+    return { ok: true, corners: dst, H, outline: bestOut, threshold: T, pxPerMm, answers, codeScores,
+      sbd: { value: L.digits ? sbdVal : '', status: L.digits ? sbdStatus : 'none', digits: sbdDigits }, layout: L };
+  }
+
+  function grade(answers, key, points, step) {
+    const n = key.length;
+    let correct = 0;
+    const detail = answers.map((a, i) => {
+      const k = key[i] || null;
+      const ok = !!k && a.opt === k;
+      if (ok) correct++;
+      return ok;
+    });
+    const perQ = n ? points / n : 0;            // points per question
+    const raw = correct * perQ;
+    const st = step > 0 ? step : 0.01;           // round the total to the nearest step (half up)
+    const score = Math.round(Math.round(raw / st + 1e-9) * st * 100) / 100;
+    return { correct, total: n, perQ, raw, score, detail };
+  }
+
+  root.OMR = { layout, templateSVG, scan, grade, toGray, homography, applyH, OPTS };
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+(function(){
+'use strict';
+const $ = (s, el=document) => el.querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = (x, d=2) => (Math.round(x * 10**d) / 10**d).toLocaleString('vi-VN', {maximumFractionDigits:d});
+const uid = () => 'e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const clone = o => JSON.parse(JSON.stringify(o));
+const OPTS = OMR.OPTS;
+const ICON = {
+  back:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>',
+  cam:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
+  img:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg>',
+  plus:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  dl:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg>',
+  x:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>'
+};
+
+/* ---------------- Storage: account db when available, else this browser ---------------- */
+const LS_KEY = 'omr-exams-v1', LS_PENDING = 'omr-pending-v1';
+// BR-OMR-017: fields written with configAt. Local-only fields never go to the account.
+const CONFIG_FIELDS = ['name', 'className', 'n', 'digits', 'points', 'round', 'key', 'roster', 'examCode', 'layoutVersion', 'cloneSeq'];
+const LOCAL_ONLY = ['syncedOnce', 'ownerId'];
+const ERR_SYS_503_01 = code => 'Không lưu được lên tài khoản (' + (code || 'lỗi') + '). Đã lưu tạm trên máy này.';
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+// Same semantics as db.update(): plain objects merge recursively, everything else (arrays too) replaces.
+function deepMerge(base, patch) {
+  const out = isObj(base) ? { ...base } : {};
+  for (const [k, v] of Object.entries(patch)) out[k] = isObj(v) ? deepMerge(out[k], v) : clone(v);
+  return out;
+}
+const canon = v => Array.isArray(v) ? '[' + v.map(canon).join(',') + ']'
+  : isObj(v) ? '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}' : JSON.stringify(v === undefined ? null : v);
+const same = (a, b) => canon(a) === canon(b);
+const modAt = r => r.modifiedAt != null ? r.modifiedAt : (r.scannedAt || 0);   // legacy: modifiedAt = scannedAt
+const cfgAt = e => e.configAt != null ? e.configAt : (e.updatedAt || 0);       // legacy: configAt = updatedAt
+// A result counts everywhere (lists, stats, Excel, "đã chấm") only if not deleted and of the current layout.
+const isLive = (exam, r) => !!r && r.deletedAt == null && Array.isArray(r.answers) && r.answers.length === exam.n;
+function liveEntries(exam) { return Object.entries(exam.results || {}).filter(([, r]) => isLive(exam, r)); }
+function liveCount(exam) { return liveEntries(exam).length; }
+function liveResult(exam, sbd) { const r = sbd ? (exam.results || {})[sbd] : null; return isLive(exam, r) ? r : null; }
+function normalize(e) {
+  e.results = isObj(e.results) ? e.results : {};
+  e.roster = Array.isArray(e.roster) ? e.roster : [];
+  e.key = Array.isArray(e.key) ? e.key : new Array(e.n || 0).fill(null);
+  return e;
+}
+function stripLocal(e) { const o = clone(e); LOCAL_ONLY.forEach(k => delete o[k]); return o; }
+// Merge a device copy into the account copy (BR-OMR-017 rule 3–4). Returns merged doc and the diff to update().
+function mergeExam(local, remote) {
+  const merged = clone(remote), patch = {};
+  if (cfgAt(local) > cfgAt(remote)) {
+    for (const f of CONFIG_FIELDS) if (local[f] !== undefined && !same(local[f], remote[f])) { merged[f] = clone(local[f]); patch[f] = clone(local[f]); }
+    merged.configAt = patch.configAt = cfgAt(local);
+  }
+  const n = merged.n, now = Date.now();
+  const sbds = new Set([...Object.keys(local.results || {}), ...Object.keys(remote.results || {})]);
+  for (const sbd of sbds) {
+    const L = (local.results || {})[sbd], R = (remote.results || {})[sbd];
+    let useLocal = !!L && (!R || modAt(L) > modAt(R));
+    if (useLocal && L.deletedAt == null && (L.answers || []).length !== n) useLocal = false; // rule 4
+    if (useLocal && !same(L, R)) { merged.results[sbd] = clone(L); (patch.results = patch.results || {})[sbd] = clone(L); }
+    const cur = merged.results[sbd];
+    if (cur && cur.deletedAt == null && (cur.answers || []).length !== n) { // rule 4 on the account side: no field delete, so tombstone
+      const tomb = { deletedAt: now, modifiedAt: now, answers: [], status: [] };
+      merged.results[sbd] = { ...cur, ...tomb }; (patch.results = patch.results || {})[sbd] = tomb;
+    }
+  }
+  return { merged, patch };
+}
+
+const Local = {
+  list() { try { const a = JSON.parse(localStorage.getItem(LS_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } },
+  pending() { try { const a = JSON.parse(localStorage.getItem(LS_PENDING) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } },
+  put(rec) { const a = this.list().filter(x => x.id !== rec.id); a.push(rec); localStorage.setItem(LS_KEY, JSON.stringify(a)); },
+  drop(id) { try { localStorage.setItem(LS_KEY, JSON.stringify(this.list().filter(x => x.id !== id))); } catch (e) {} },
+  addPending(id) { const p = this.pending(); if (!p.includes(id)) { p.push(id); localStorage.setItem(LS_PENDING, JSON.stringify(p)); } },
+  dropPending(id) { try { localStorage.setItem(LS_PENDING, JSON.stringify(this.pending().filter(x => x !== id))); } catch (e) {} }
+};
+
+const Store = {
+  mode: 'loading', exams: new Map(), col: null, userId: null, fallback: false, synced: false, onChange: null,
+  base: {},            // last account copy per exam (cloud)
+  queue: {},           // examId -> {set:true} | {patch} not yet sent (coalesced 500 ms)
+  inflight: {},        // examId -> op being written
+  timers: {}, writing: {}, cloudKnown: new Set(), removed: new Set(), pendingIds: new Set(), syncStarted: false,
+  busy(id) { return !!(this.queue[id] || this.inflight[id]); },
+  // Account copy with this device's unconfirmed patches on top (FR-OMR-STO-001 step 4).
+  overlay(id) {
+    let v = this.base[id] ? clone(this.base[id]) : null;
+    for (const op of [this.inflight[id], this.queue[id]]) if (op && op.patch) v = deepMerge(v, op.patch);
+    return v && normalize(v);
+  },
+  async init() {
+    let db = null, id = null;
+    try {
+      if (window.claude && typeof window.claude.use === 'function') {
+        const to = ms => new Promise(r => setTimeout(() => r(null), ms));
+        db = await Promise.race([window.claude.use('db'), to(15000)]);
+        const user = db ? await Promise.race([window.claude.use('user'), to(15000)]) : null;
+        id = user ? await user.id() : null;
+      }
+    } catch (e) { db = null; }
+    if (db && id) {
+      this.mode = 'cloud'; this.userId = id;
+      this.col = db.collection('data/users/' + id);
+      const timer = setTimeout(() => { if (!this.synced) { this.syncNote = 'Chưa kết nối được dữ liệu đã lưu. Danh sách có thể chưa đầy đủ.'; this.onChange && this.onChange('sync'); } }, 10000);
+      this.col.onSnapshot(snap => {
+        const seen = new Set();
+        snap.docs.forEach(d => {
+          seen.add(d.id);
+          if (this.removed.has(d.id)) return;
+          this.base[d.id] = normalize(clone(d.data()));
+          if (this.fallback && this.pendingIds.has(d.id)) return;   // device copy holds unsynced changes
+          const q = this.queue[d.id] || this.inflight[d.id];
+          if (q && q.set) return;                                    // whole-doc write pending: device copy wins
+          if (!this.busy(d.id) && !snap.metadata.hasPendingWrites) this.cloudKnown.add(d.id);
+          this.exams.set(d.id, this.busy(d.id) ? this.overlay(d.id) : clone(this.base[d.id]));
+        });
+        if (!snap.metadata.fromCache) {
+          for (const k of [...this.exams.keys()]) if (!seen.has(k) && !this.busy(k) && !this.pendingIds.has(k)) { this.exams.delete(k); delete this.base[k]; }
+          this.synced = true; this.syncNote = ''; clearTimeout(timer);
+          if (!this.syncStarted && this.mode === 'cloud') { this.syncStarted = true; this.syncPending(); }
+        }
+        this.onChange && this.onChange('snapshot');
+      }, err => {
+        clearTimeout(timer);
+        this.syncNote = 'Không đọc được dữ liệu tài khoản (' + (err && err.code || 'lỗi') + '). Đang dùng bộ nhớ trên máy này.';
+        this.goFallback();
+        this.onChange && this.onChange('sync');
+      });
+    } else {
+      this.toLocal();
+    }
+    this.onChange && this.onChange('init');
+  },
+  // No account at all: this browser only. Copies saved for an account (ownerId) stay hidden here.
+  toLocal() {
+    this.mode = 'local';
+    try { Local.list().forEach(e => { if (!e.ownerId && !this.exams.has(e.id)) this.exams.set(e.id, normalize(e)); }); }
+    catch (e) { this.localBroken = true; }
+    this.synced = true;
+  },
+  // Account mode failed mid-session: keep going on this browser, every change goes to the pending list.
+  goFallback() {
+    if (this.fallback) return;
+    this.mode = 'local'; this.fallback = true; this.synced = true;
+    for (const id of Local.pending()) {
+      const rec = Local.list().find(r => r.id === id);
+      if (!rec || (rec.ownerId && rec.ownerId !== this.userId)) continue;
+      this.pendingIds.add(id);
+      const mem = this.exams.get(id), loc = normalize(stripLocal(rec));
+      this.exams.set(id, mem ? mergeExam(loc, mem).merged : loc);
+    }
+  },
+  persistLocal(exam) {
+    if (this.localBroken || !exam) return;
+    try {
+      const rec = clone(exam);
+      if (this.userId) {
+        const prev = Local.list().find(r => r.id === exam.id);
+        rec.ownerId = this.userId;
+        rec.syncedOnce = this.cloudKnown.has(exam.id) || !!(prev && prev.syncedOnce);
+      }
+      Local.put(rec);
+      if (this.fallback) { Local.addPending(exam.id); this.pendingIds.add(exam.id); }
+    } catch (e) { toast('Không lưu được vào bộ nhớ trình duyệt.'); }
+  },
+  list() { return [...this.exams.values()].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)); },
+  get(id) { return this.exams.get(id); },
+
+  // ---- write API (BR-OMR-017) ----
+  create(exam) { const now = Date.now(); exam.createdAt = exam.createdAt || now; exam.configAt = now; this.enqueue(exam, { set: true }); },
+  replace(exam) { exam.configAt = Date.now(); this.enqueue(exam, { set: true }); },   // n/digits change that cleared results
+  saveConfig(exam, fields) {
+    exam.configAt = Date.now();
+    const patch = { configAt: exam.configAt };
+    fields.forEach(f => { patch[f] = clone(exam[f]); });
+    this.enqueue(exam, { patch });
+  },
+  saveResult(exam, sbd) { this.enqueue(exam, { patch: { results: { [sbd]: clone(exam.results[sbd]) } } }); },
+  deleteResult(exam, sbd) {
+    const now = Date.now(), tomb = { deletedAt: now, modifiedAt: now, answers: [], status: [] };
+    exam.results[sbd] = { ...(exam.results[sbd] || { sbd }), ...tomb };
+    this.enqueue(exam, { patch: { results: { [sbd]: tomb } } });
+  },
+  enqueue(exam, op) {
+    exam.updatedAt = Date.now();
+    if (op.patch) op.patch.updatedAt = exam.updatedAt;
+    this.exams.set(exam.id, exam);
+    if (this.mode !== 'cloud') { this.persistLocal(exam); return; }
+    const q = this.queue[exam.id];
+    this.queue[exam.id] = (op.set || (q && q.set)) ? { set: true } : { patch: q ? deepMerge(q.patch, op.patch) : op.patch };
+    clearTimeout(this.timers[exam.id]);
+    this.timers[exam.id] = setTimeout(() => this.flush(exam.id), 500);
+  },
+  async flush(id) {
+    if (this.writing[id]) { this.timers[id] = setTimeout(() => this.flush(id), 300); return; }
+    const op = this.queue[id]; delete this.queue[id];
+    const exam = this.exams.get(id);
+    if (!op || !exam) return;
+    if (this.mode !== 'cloud') { this.persistLocal(exam); return; }
+    this.inflight[id] = op; this.writing[id] = true;
+    try {
+      await this.write(id, op.set ? { set: true, doc: stripLocal(exam) } : op);
+    } catch (e) {
+      toast(ERR_SYS_503_01(e && e.code));
+      this.goFallback();
+      this.persistLocal(this.exams.get(id));
+      this.onChange && this.onChange('sync');
+    } finally { this.writing[id] = false; delete this.inflight[id]; }
+  },
+  // One account write; keeps `base` equal to what the account now holds.
+  async write(id, op) {
+    if (op.set) { await this.col.doc(id).set(op.doc); this.base[id] = normalize(clone(op.doc)); }
+    else { await this.col.doc(id).update(clone(op.patch)); this.base[id] = normalize(deepMerge(this.base[id], op.patch)); }
+    this.cloudKnown.add(id);
+  },
+  async idle(id) { while (this.writing[id]) await sleep(100); },
+  async writeNow(id, op) {
+    await this.idle(id); this.writing[id] = true;
+    try { await this.write(id, op); } finally { this.writing[id] = false; }
+  },
+  // BR-OMR-017: after the first confirmed snapshot, merge every pending exam of this account.
+  async syncPending() {
+    const ids = Local.pending(); if (!ids.length) return;
+    let k = 0;
+    for (const id of ids) {
+      const rec = Local.list().find(r => r.id === id);
+      if (!rec) { Local.dropPending(id); continue; }
+      if (rec.ownerId && rec.ownerId !== this.userId) continue;   // another account's copy on a shared browser
+      const local = normalize(stripLocal(rec)), remote = this.base[id];
+      let merged;
+      try {
+        if (!remote) {
+          if (rec.syncedOnce) {
+            const ok = await confirmBox('Bài đã bị xoá trên tài khoản', `Bài “${local.name}” đã bị xoá trên tài khoản, nhưng máy này còn thay đổi chưa đồng bộ. Khôi phục bài này?`, 'Khôi phục', false, { cancelLabel: 'Bỏ', modal: true });
+            if (!ok) { Local.drop(id); Local.dropPending(id); continue; }
+          }
+          for (const [sbd, r] of Object.entries(local.results)) if (r.deletedAt == null && (r.answers || []).length !== local.n) delete local.results[sbd]; // rule 4
+          merged = local;
+          await this.writeNow(id, { set: true, doc: merged });
+        } else {
+          const m = mergeExam(local, remote); merged = m.merged;
+          if (Object.keys(m.patch).length) { m.patch.updatedAt = merged.updatedAt = Date.now(); await this.writeNow(id, { patch: m.patch }); }
+        }
+      } catch (e) {
+        toast(ERR_SYS_503_01(e && e.code));
+        break;   // keep this and the remaining exams pending
+      }
+      Local.dropPending(id); Local.drop(id); this.pendingIds.delete(id); this.cloudKnown.add(id); k++;
+      this.exams.set(id, this.busy(id) ? this.overlay(id) : clone(merged));
+    }
+    if (k) toast(`Đã đồng bộ ${k} bài lưu tạm lên tài khoản.`);
+    this.onChange && this.onChange('sync');
+  },
+  async remove(id) {
+    this.exams.delete(id); delete this.queue[id]; clearTimeout(this.timers[id]);
+    Local.drop(id); Local.dropPending(id); this.pendingIds.delete(id);
+    if (this.mode === 'cloud') {
+      this.removed.add(id);
+      await this.idle(id);
+      try { await this.col.doc(id).delete(); delete this.base[id]; } catch (e) { toast('Không xoá được trên tài khoản.'); }
+      this.removed.delete(id);
+    }
+  }
+};
+
+/* ---------------- Capabilities ---------------- */
+let downloads = null;
+(async () => { try { if (window.claude && window.claude.use) { downloads = await window.claude.use('downloads'); render(); } } catch (e) {} })();
+// CR-2026-010 §3.3: one source for both hosts. Inside claude.ai files go through the `downloads` capability; elsewhere the browser saves them.
+const inClaude = () => !!(window.claude && typeof window.claude.use === 'function');
+const MIME = { xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', png: 'image/png', svg: 'image/svg+xml' };
+const canSave = () => !inClaude() || !!downloads;
+function browserSave(filename, data) {
+  const url = URL.createObjectURL(new Blob([data], { type: MIME[filename.split('.').pop()] || 'application/octet-stream' }));
+  const a = document.createElement('a'); a.href = url; a.download = filename; a.hidden = true;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);   // Safari reads the blob after click() returns
+}
+async function saveFile(filename, data) {
+  if (!inClaude()) {
+    try { browserSave(filename, data); toast('Đã tải ' + filename); }
+    catch (e) { toast('Không tải được file (' + (e && e.name || 'lỗi') + ').'); }
+    return;
+  }
+  if (!downloads) { toast('Tải file chỉ dùng được khi mở trang trong claude.ai.'); return; }
+  try { await downloads.save({ filename, data }); toast('Đã tải ' + filename); }
+  catch (e) {
+    const c = e && e.code;
+    if (c === 'declined') return;
+    if (c === 'host_unavailable') toast('Ứng dụng này không lưu được file. Hãy mở trang trên trình duyệt hoặc máy tính.');
+    else if (c === 'rate_limited') toast('Đang có một hộp thoại tải file mở. Thử lại sau giây lát.');
+    else toast('Không tải được file (' + (c || 'lỗi') + ').');
+  }
+}
+
+/* ---------------- Grading helpers ---------------- */
+function keyMissing(exam) { return exam.key.filter(k => !k).length; }
+// BR-OMR-016 / BR-OMR-018: exam codes
+const isV2 = e => (e.layoutVersion | 0) === 2;
+const ERR_EXM_409_02 = 'Đã dùng hết 254 mã bài. Xoá các bài không còn dùng để tạo bài mới.';
+function displayCode(e) { return String(e.examCode).padStart(3, '0') + (e.cloneSeq ? '-' + String(e.cloneSeq).padStart(3, '0') : ''); }
+// Random code 1–254 not used by any of this teacher's exams (0/255 would print an all-white/all-black strip).
+function pickCode() {
+  const used = new Set(Store.list().filter(isV2).map(e => e.examCode));
+  const free = []; for (let c = 1; c <= 254; c++) if (!used.has(c)) free.push(c);
+  return free.length ? free[Math.floor(Math.random() * free.length)] : null;
+}
+function wrongExamMsg(code) {
+  const same = Store.list().filter(e => isV2(e) && e.examCode === code);
+  const e = same.find(x => !x.cloneSeq) || same.sort((a, b) => a.cloneSeq - b.cloneSeq)[0];
+  return e ? `Phiếu này thuộc bài kiểm tra khác (${e.name}${e.className ? ' – ' + e.className : ''}, mã ${displayCode(e)}). Kiểm tra lại chồng bài đang chấm.`
+    : `Phiếu này thuộc bài kiểm tra khác (mã ${String(code).padStart(3, '0')}). Kiểm tra lại chồng bài đang chấm.`;
+}
+const cm = mm => fmt(Math.round(mm + 1e-6) / 10, 1);   // print size, mm → cm, half up
+function roundStep(exam) { return exam.round === 0.5 ? 0.5 : 0.25; }
+function gradeAns(exam, answers) { return OMR.grade(answers.map(o => ({ opt: o })), exam.key, exam.points, roundStep(exam)); }
+function gradeResult(exam, r) { return gradeAns(exam, r.answers); }
+function rosterName(exam, sbd) { const s = exam.roster.find(x => x.sbd === sbd); return s ? s.name : ''; }
+function resultsSorted(exam) {
+  return liveEntries(exam).map(([rid, r]) => ({ rid, ...r }))
+    .sort((a, b) => (a.sbd || 'zzz').localeCompare(b.sbd || 'zzz', 'vi', { numeric: true }));
+}
+function slug(s) { return (s || 'bai-kiem-tra').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'bai-kiem-tra'; }
+
+/* ---------------- App state & render ---------------- */
+const S = { view: 'home', examId: null, tab: 'phieu', review: null, picker: null, detail: null, dialog: null, filter: 'all' };
+// CR-2026-009 UI-01: two panes when the window is at least 960 px wide
+const WIDE = window.matchMedia('(min-width: 960px)');
+(WIDE.addEventListener ? WIDE.addEventListener('change', () => { if (!S.review) render(); }) : WIDE.addListener(() => { if (!S.review) render(); }));
+Store.onChange = (why) => {
+  if (S.review) return;
+  if (why === 'snapshot' && S.view === 'exam' && (S.tab === 'phieu' || S.tab === 'lop')) return; // don't disturb typing
+  render();
+};
+let toastTimer;
+// ERR-SYS-507-01 stays on screen: the "Đã lưu…" that the same action shows right after must not cover it.
+let toastHeld = false;
+function toast(msg) {
+  if (toastHeld) return;
+  if (msg === 'Không lưu được vào bộ nhớ trình duyệt.') { toastHeld = true; setTimeout(() => { toastHeld = false; }, 0); }
+  let t = $('#toast'); if (!t) { t = document.createElement('div'); t.id = 'toast'; t.className = 'toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
+  t.textContent = msg; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 3200);
+}
+function confirmBox(title, text, okLabel, danger, opts = {}) {
+  return new Promise(res => { S.dialog = { title, text, okLabel, danger, cancelLabel: opts.cancelLabel || 'Huỷ', modal: !!opts.modal, res }; renderDialog(); });
+}
+function renderDialog() {
+  let host = $('#dialog'); if (host) host.remove();
+  if (!S.dialog) return;
+  const d = S.dialog;
+  host = document.createElement('div'); host.id = 'dialog'; host.className = 'dialog-bg';
+  host.innerHTML = `<div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlgT"><h3 id="dlgT">${esc(d.title)}</h3><p>${esc(d.text)}</p>
+    <div class="row"><button class="btn grow" data-a="no">${esc(d.cancelLabel)}</button><button class="btn grow ${d.danger ? 'danger' : 'primary'}" data-a="yes">${esc(d.okLabel)}</button></div></div>`;
+  host.addEventListener('click', e => { const a = e.target.closest('[data-a]'); if (!a && (e.target !== host || d.modal)) return; const yes = a && a.dataset.a === 'yes'; S.dialog = null; host.remove(); d.res(!!yes); });
+  document.body.appendChild(host); host.querySelector('[data-a="yes"]').focus();
+}
+
+function render() {
+  const app = $('#app');
+  if (S.review) { renderReview(); return; }
+  if (Store.mode === 'loading') { app.innerHTML = topbar('Chấm trắc nghiệm') + `<div class="wrap"><div class="busy"><div class="spin"></div>Đang mở dữ liệu…</div></div>`; return; }
+  let ex = null;
+  if (S.view === 'exam') { ex = Store.get(S.examId); if (!ex) { S.view = 'home'; S.examId = null; return render(); } }
+  if (WIDE.matches) app.innerHTML = renderWide(ex);
+  else if (S.view === 'home') app.innerHTML = renderHome();
+  else if (S.view === 'new') app.innerHTML = renderForm(null);
+  else app.innerHTML = renderExam(ex);
+  if (ex) afterExam(ex);
+  afterRender();
+}
+function afterRender() {
+  placePicker();
+  const st = document.querySelector('.tabs .tab[aria-selected="true"]');
+  if (st && !WIDE.matches) { const bar = st.parentElement; if (bar.scrollWidth > bar.clientWidth) bar.scrollLeft = Math.max(0, st.offsetLeft - 16); }
+}
+// UI-05: move the open picker to just after the last chip of the row holding the chosen question
+function placePicker() {
+  const p = document.querySelector('.picker'), grid = p && p.parentElement && p.parentElement.querySelector('.chips');
+  if (!p || !grid || !S.picker) return;
+  const chips = [...grid.querySelectorAll('.chip')];
+  const idx = chips.findIndex(c => +c.dataset.chip === S.picker.i);
+  if (idx < 0) return;
+  const cols = Math.max(1, getComputedStyle(grid).gridTemplateColumns.split(' ').filter(Boolean).length);
+  chips[Math.min(chips.length - 1, Math.floor(idx / cols) * cols + cols - 1)].after(p);
+}
+// UI-03: hint line under each exam, matching the tab that opening the exam goes to
+function nextHint(e) {
+  if (keyMissing(e)) return { text: 'Mở để nhập đáp án', cls: 'warn', tab: 'dapan' };
+  const c = liveCount(e), k = (e.roster || []).length;
+  if (k && c >= k) return { text: 'Mở để xem kết quả', cls: '', tab: 'ketqua' };
+  return { text: c ? 'Mở để chấm tiếp' : 'Mở để chấm bài', cls: '', tab: 'cham' };
+}
+function examItem(e, sel) {
+  const nx = nextHint(e), on = e.id === sel;
+  return `<li class="exam-item${on ? ' sel' : ''}" data-open="${esc(e.id)}" tabindex="0"${on ? ' aria-current="true"' : ''}><div class="grow"><div class="t">${esc(e.name)}</div><div class="m">${esc(e.className ? e.className + ', ' : '')}${e.n} câu, ${keyMissing(e) ? 'chưa đủ đáp án' : 'đã có đáp án'}</div><div class="nx ${nx.cls}">${nx.text}</div></div>`
+    + `<div class="side-r">${isV2(e) ? `<span class="code">Mã ${displayCode(e)}</span>` : ''}<div class="count" title="Số bài đã chấm">${liveCount(e)}</div></div></li>`;
+}
+function renderWide(ex) {
+  const list = Store.list();
+  const bar = `<claude-header class="topbar"><div class="topbar-in wide"><button class="brand" data-act="home">Chấm trắc nghiệm</button></div></claude-header>`;
+  if (!list.length && S.view === 'home') return bar + `<div class="wrap" style="max-width:640px;padding-top:56px">${emptyHome()}${modeNote()}</div>`;
+  const side = `<aside class="side" aria-label="Danh sách bài"><div class="side-head"><h2>Bài kiểm tra của tôi</h2><button class="btn primary" data-act="new">${ICON.plus} Tạo mới</button></div>`
+    + `<ul class="list">${list.map(e => examItem(e, ex && ex.id)).join('')}</ul>${modeNote()}</aside>`;
+  let pane;
+  if (S.view === 'new') pane = `<div class="pane-head"><h1>Tạo bài kiểm tra</h1></div>${formSheet(null)}`;
+  else if (ex) pane = `<div class="pane-head"><div><h1>${esc(ex.name)}</h1><p class="sub">${esc(ex.className ? 'Lớp ' + ex.className + ', ' : '')}${ex.n} câu</p></div>${isV2(ex) ? `<span class="stamp">Mã ${displayCode(ex)}</span>` : ''}</div>` + examTabs(ex) + examBody(ex);
+  else pane = `<div class="pane-empty">Chọn một bài ở danh sách bên trái.</div>`;
+  return bar + `<div class="shell">${side}<main class="pane">${pane}</main></div>`;
+}
+function topbar(title, back) {
+  return `<claude-header class="topbar"><div class="topbar-in">${back ? `<button class="iconbtn" data-act="${back}" aria-label="Quay lại">${ICON.back}</button>` : ''}<h1>${esc(title)}</h1></div></claude-header>`;
+}
+function modeNote() {
+  if (Store.syncNote) return `<div class="note warn">${esc(Store.syncNote)}</div>`;
+  return `<p class="mode-note">${Store.mode === 'cloud' ? 'Dữ liệu lưu riêng trong tài khoản của bạn, mở trên máy khác vẫn thấy.' : 'Dữ liệu chỉ lưu trên trình duyệt này.'}</p>`;
+}
+
+function emptyHome() { return `<div class="sheet empty"><h2>Chưa có bài kiểm tra nào</h2><p>Tạo bài kiểm tra để lấy khối phiếu trả lời chèn vào đề, rồi chụp bài để chấm.</p><button class="btn primary" data-act="new">${ICON.plus} Tạo bài kiểm tra</button></div>`; }
+function renderHome() {
+  const list = Store.list();
+  let body;
+  if (!list.length) body = emptyHome();
+  else body = `<div class="sheet"><div class="row" style="justify-content:space-between;margin-bottom:4px"><h2>Bài kiểm tra của tôi</h2><button class="btn primary" data-act="new">${ICON.plus} Tạo mới</button></div>
+    <ul class="list">${list.map(e => examItem(e, null)).join('')}</ul></div>`;
+  return topbar('Chấm trắc nghiệm') + `<div class="wrap">${body}${modeNote()}</div>`;
+}
+
+function renderForm(ex) {
+  const e = ex || { name: '', className: '', n: 20, digits: 3, points: 10, round: 0.25 };
+  const step = e.round === 0.5 ? 0.5 : 0.25;
+  const inner = `
+    <label class="f" for="fName">Tên bài kiểm tra</label><input id="fName" class="inp" maxlength="48" value="${esc(e.name)}" placeholder="Kiểm tra thường xuyên 3 – Toán 6">
+    <label class="f" for="fClass">Lớp</label><input id="fClass" class="inp" maxlength="24" value="${esc(e.className)}" placeholder="6A2">
+    <div class="grid2">
+      <div><label class="f" for="fN">Số câu trắc nghiệm</label><input id="fN" class="inp" type="number" inputmode="numeric" min="1" max="100" value="${e.n}"></div>
+      <div><label class="f" for="fD">Số chữ số SBD</label><select id="fD" class="inp">${[2,3,4,5,6].map(d => `<option value="${d}" ${d === e.digits ? 'selected' : ''}>${d} chữ số</option>`).join('')}</select></div>
+    </div>
+    <div class="grid2">
+      <div><label class="f" for="fP">Điểm tối đa trắc nghiệm</label><input id="fP" class="inp" type="number" inputmode="decimal" min="0.25" max="100" step="0.25" value="${e.points}"></div>
+      <div><label class="f" for="fR">Làm tròn điểm bài</label><select id="fR" class="inp"><option value="0.25" ${step === 0.25 ? 'selected' : ''}>Đến 0,25</option><option value="0.5" ${step === 0.5 ? 'selected' : ''}>Đến 0,5</option></select></div>
+    </div>
+    <div class="hint">Điểm mỗi câu = điểm tối đa ÷ số câu${ex ? ` (hiện tại ${fmt(e.points / e.n, 3)} điểm/câu)` : ''}. Điểm bài = số câu đúng × điểm mỗi câu, rồi làm tròn. Ví dụ 10 điểm, 30 câu: đúng 20 câu = 6,67, làm tròn 0,25 thành 6,75, làm tròn 0,5 thành 6,5.</div>`;
+  if (ex) return `<div class="sheet"><h2>Thông tin bài</h2>${inner}<div class="row" style="margin-top:14px"><button class="btn primary grow" data-act="saveForm">Lưu thay đổi</button></div></div>`;
+  return topbar('Tạo bài kiểm tra', 'home') + `<div class="wrap">${formSheet(null, inner)}</div>`;
+}
+function formSheet(ex, inner) {
+  if (inner == null) { const h = renderForm(null); return h.slice(h.indexOf('<div class="sheet">'), h.lastIndexOf('</div>')); }
+  return `<div class="sheet">${inner}<button class="btn primary wide" style="margin-top:16px" data-act="createExam">Tạo bài kiểm tra</button></div>`;
+}
+function readForm() {
+  const n = Math.round(+$('#fN').value), d = +$('#fD').value, p = +String($('#fP').value).replace(',', '.');
+  const name = $('#fName').value.trim();
+  if (!name) return { err: 'Nhập tên bài kiểm tra.' };
+  if (!(n >= 1 && n <= 100)) return { err: 'Số câu phải từ 1 đến 100.' };
+  if (!(p > 0 && p <= 100)) return { err: 'Điểm tối đa phải lớn hơn 0 và không quá 100.' };
+  return { name, className: $('#fClass').value.trim(), n, digits: d, points: p, round: $('#fR').value === '0.5' ? 0.5 : 0.25 };
+}
+
+const TABS = [['phieu', 'Phiếu'], ['dapan', 'Đáp án'], ['lop', 'Danh sách lớp'], ['cham', 'Chấm bài'], ['ketqua', 'Kết quả']];
+function tabStatus(k, ex) {
+  const c = liveCount(ex), n = (ex.roster || []).length;
+  if (k === 'phieu') return isV2(ex) ? 'Mã ' + displayCode(ex) : 'Bố cục 1';
+  if (k === 'dapan') return keyMissing(ex) ? 'Cần đủ đáp án trước khi chấm' : `Đủ ${ex.n} câu`;
+  if (k === 'lop') return n ? `${n} học sinh` : 'Chưa có';
+  if (k === 'cham') return n ? `${c}/${n} bài` : `${c} bài`;
+  if (!c) return 'Chưa có';
+  const sc = resultsSorted(ex).map(r => gradeResult(ex, r).score);
+  return 'Trung bình ' + fmt(sc.reduce((a, b) => a + b, 0) / sc.length);
+}
+function tabInner(k, ex) {
+  const i = TABS.findIndex(t => t[0] === k), l = TABS[i][1], miss = keyMissing(ex);
+  return `<span class="tn" aria-hidden="true">${i + 1}</span><span class="tl"><span class="tt">${l}${k === 'dapan' && miss ? ` (${miss})` : ''}${k === 'ketqua' ? ` (${liveCount(ex)})` : ''}</span><span class="ts">${esc(tabStatus(k, ex))}</span></span>`;
+}
+function examTabs(ex) { return `<div class="tabs" role="tablist">${TABS.map(([k]) => `<button class="tab" role="tab" aria-selected="${S.tab === k}" data-tab="${k}">${tabInner(k, ex)}</button>`).join('')}</div>`; }
+function renderExam(ex) { return topbar(ex.name, 'home') + `<div class="wrap">${examTabs(ex)}${examBody(ex)}</div>`; }
+function examBody(ex) {
+  let body = '';
+  if (S.tab === 'phieu') body = tabPhieu(ex);
+  if (S.tab === 'dapan') body = tabDapan(ex);
+  if (S.tab === 'lop') body = tabLop(ex);
+  if (S.tab === 'cham') body = tabCham(ex);
+  if (S.tab === 'ketqua') body = S.detail ? tabDetail(ex) : tabKetqua(ex);
+  return body;
+}
+function afterExam(ex) {
+  if (S.tab === 'phieu') { const box = $('#tplBox'); if (box) box.innerHTML = OMR.templateSVG(ex, tplTitle(ex)); }
+}
+function tplTitle(ex) { return (ex.name + (ex.className ? ' – Lớp ' + ex.className : '')).toUpperCase().slice(0, 46); }
+
+function tabPhieu(ex) {
+  const L = OMR.layout(ex);
+  return `<div class="sheet"><h2>Khối phiếu trả lời</h2><p class="sub">Chèn khối này vào đề. Học sinh tô kín một ô mỗi câu và tô số báo danh.</p>
+    <div class="tpl" id="tplBox" aria-label="Xem trước khối phiếu trả lời"></div>
+    <div class="row" style="margin-top:12px"><button class="btn primary grow" data-act="dlPng">${ICON.dl} Tải PNG để chèn Word</button><button class="btn" data-act="dlSvg">${ICON.dl} SVG</button></div>
+    <ul class="tips">${isV2(ex) ? `<li>Mã bài: ${displayCode(ex)}</li>` : ''}<li>Kích thước in chuẩn: ${cm(L.W)} × ${cm(L.H)} cm. Có thể thu nhỏ đến 80% nhưng phải giữ nguyên tỉ lệ, không kéo méo.</li><li>Giữ trắng xung quanh 4 ô vuông đen ở góc${isV2(ex) ? ' và dải mã bài ở cạnh dưới' : ''}, không để chữ hay hình đè lên.</li><li>In bằng mực đen trên giấy trắng.</li></ul>
+    </div>${renderForm(ex)}
+    <div class="sheet"><h2>Xoá bài kiểm tra</h2><p class="sub">Xoá cả đáp án, danh sách lớp và ${liveCount(ex)} kết quả đã chấm.</p><button class="btn danger" data-act="delExam">Xoá bài kiểm tra</button></div>`;
+}
+function tabDapan(ex) {
+  const miss = keyMissing(ex);
+  return `<div class="sheet"><h2>Đáp án đúng</h2><p class="sub">Chạm để chọn đáp án cho từng câu, hoặc quét một phiếu đã tô sẵn đáp án.</p>
+    <div class="row" style="margin-bottom:12px"><button class="btn grow" data-act="scanKey">${ICON.cam} Quét phiếu đáp án</button><button class="btn" data-act="pickKey">${ICON.img} Chọn ảnh</button></div>
+    ${miss ? `<div class="note warn" style="margin:0 0 12px">Còn ${miss} câu chưa có đáp án. Cần đủ đáp án trước khi chấm.</div>` : `<div class="note ok" style="margin:0 0 12px">Đã có đủ ${ex.n} đáp án.</div>`}
+    <div class="keygrid">${ex.key.map((k, i) => `<div class="krow"><span class="n">${i + 1}</span>${OPTS.map(o => `<button class="bub" data-key="${i}" data-opt="${o}" aria-pressed="${k === o}" aria-label="Câu ${i + 1} đáp án ${o}">${o}</button>`).join('')}</div>`).join('')}</div>
+    ${liveCount(ex) ? '<p class="hint" style="margin-top:12px">Đổi đáp án sẽ tự tính lại điểm các bài đã chấm.</p>' : ''}</div>`;
+}
+function tabLop(ex) {
+  const text = ex.roster.map(s => s.sbd + '\t' + s.name).join('\n');
+  return `<div class="sheet"><h2>Danh sách lớp</h2><p class="sub">Dán từ Excel hai cột: số báo danh và họ tên, mỗi học sinh một dòng. SBD có ${ex.digits} chữ số, ví dụ ${'0'.repeat(ex.digits - 1)}1.</p>
+    <label class="sr" for="rosterTxt">Danh sách lớp</label><textarea id="rosterTxt" class="inp" placeholder="${'0'.repeat(ex.digits - 1)}1&#9;Trần Doãn Doanh&#10;${'0'.repeat(ex.digits - 1)}2&#9;Lê Thị Thanh Thủy">${esc(text)}</textarea>
+    <div id="rosterMsg"></div>
+    <button class="btn primary wide" style="margin-top:12px" data-act="saveRoster">Lưu danh sách</button>
+    ${ex.roster.length ? `<p class="hint">Đang có ${ex.roster.length} học sinh.</p>` : ''}</div>`;
+}
+function parseRoster(text, digits) {
+  const out = [], errs = [], seen = new Set();
+  text.split(/\r?\n/).forEach((line, i) => {
+    const t = line.trim(); if (!t) return;
+    const m = t.match(/^(\d+)\s*[\t,;]\s*(.+)$/) || t.match(/^(\d+)\s+(.+)$/);
+    if (!m) { errs.push(`Dòng ${i + 1}: không tách được SBD và họ tên.`); return; }
+    let sbd = m[1];
+    if (sbd.length > digits) { errs.push(`Dòng ${i + 1}: SBD “${sbd}” dài hơn ${digits} chữ số.`); return; }
+    sbd = sbd.padStart(digits, '0');
+    if (seen.has(sbd)) { errs.push(`Dòng ${i + 1}: SBD ${sbd} bị trùng.`); return; }
+    seen.add(sbd); out.push({ sbd, name: m[2].trim() });
+  });
+  return { out, errs };
+}
+function tabCham(ex) {
+  const miss = keyMissing(ex);
+  if (miss) return `<div class="sheet"><h2>Chấm bài</h2><div class="note warn">Còn ${miss} câu chưa có đáp án.</div><button class="btn primary wide" style="margin-top:12px" data-tab="dapan">Nhập đáp án</button></div>`;
+  return `<div class="sheet"><h2>Chấm bài</h2><p class="sub">Đã chấm ${liveCount(ex)}${ex.roster.length ? '/' + ex.roster.length : ''} bài.</p>
+    <div class="big-capture"><button class="btn primary" data-act="capture">${ICON.cam} Chụp bài làm</button><button class="btn" data-act="pick">${ICON.img} Chọn nhiều ảnh có sẵn</button></div>
+    <ul class="tips"><li>Đặt bài trên mặt phẳng, chụp từ trên xuống, cả 4 ô vuông đen nằm trong ảnh.</li><li>Đủ sáng, tránh bóng tay và bóng điện thoại che lên khối phiếu.</li><li>Có thể chụp cả trang đề, không cần cắt riêng khối phiếu.</li></ul></div>`;
+}
+function tabKetqua(ex) {
+  const rows = resultsSorted(ex);
+  const miss = keyMissing(ex);
+  const graded = rows.map(r => ({ r, g: gradeResult(ex, r) }));
+  const notDone = ex.roster.filter(s => !rows.some(r => r.sbd === s.sbd));
+  let stats = '';
+  if (graded.length) {
+    const sc = graded.map(x => x.g.score);
+    stats = `<div class="stats"><div class="stat"><b>${graded.length}</b><span>bài</span></div><div class="stat"><b>${fmt(sc.reduce((a, b) => a + b, 0) / sc.length)}</b><span>trung bình</span></div><div class="stat"><b>${fmt(Math.max(...sc))}</b><span>cao nhất</span></div><div class="stat"><b>${fmt(Math.min(...sc))}</b><span>thấp nhất</span></div></div>`;
+  }
+  return `<div class="sheet"><div class="row" style="justify-content:space-between"><h2>Kết quả</h2>${graded.length && canSave() ? `<button class="btn" data-act="xlsx">${ICON.dl} Xuất Excel</button>` : ''}</div>
+    ${miss ? `<div class="note warn">Còn ${miss} câu chưa có đáp án, điểm bên dưới chưa chính xác.</div>` : ''}
+    ${graded.length ? stats + `<div class="scroll-x"><table class="t"><thead><tr><th>SBD</th><th>Họ tên</th><th class="num">Đúng</th><th class="num">Điểm</th></tr></thead><tbody>
+      ${graded.map(({ r, g }) => `<tr class="click" data-detail="${esc(r.rid)}" tabindex="0"><td>${esc(r.sbd || '—')}</td><td>${esc(rosterName(ex, r.sbd) || (r.sbd ? 'Không có trong danh sách' : 'Chưa rõ SBD'))} ${r.flags ? `<span class="flag">${r.flags} câu cần xem</span>` : ''}</td><td class="num">${g.correct}/${g.total}</td><td class="num"><span class="score-s">${fmt(g.score)}</span></td></tr>`).join('')}
+    </tbody></table></div>` : `<div class="empty"><p>Chưa có bài nào được chấm.</p><button class="btn primary" data-tab="cham">${ICON.cam} Chấm bài</button></div>`}
+    ${!canSave() && graded.length ? '<p class="hint">Xuất Excel chỉ dùng được khi mở trang trong claude.ai.</p>' : ''}
+    </div>${notDone.length ? `<div class="sheet"><h2>Chưa chấm (${notDone.length})</h2><p class="sub">${notDone.map(s => esc(s.sbd + ' ' + s.name)).join(', ')}</p></div>` : ''}`;
+}
+function tabDetail(ex) {
+  const r = liveResult(ex, S.detail); if (!r) { S.detail = null; return tabKetqua(ex); }
+  const g = gradeResult(ex, r);
+  return `<div class="sheet"><div class="row"><button class="btn" data-act="closeDetail">${ICON.back} Danh sách</button></div>
+    ${verdictHtml(g, (r.sbd || 'Chưa rõ SBD'), rosterName(ex, r.sbd))}
+    <p class="hint">Chấm lúc ${new Date(r.scannedAt).toLocaleString('vi-VN')}${r.edited ? ', đã sửa tay' : ''}. Chạm vào câu để sửa.</p>
+    ${chipsHtml(ex, r.answers, r.status || [], 'detail')}
+    ${S.picker && S.picker.ctx === 'detail' ? pickerHtml(S.picker.i, r.answers[S.picker.i]) : ''}
+    <div class="row" style="margin-top:16px"><button class="btn danger" data-act="delResult">Xoá kết quả này</button></div></div>`;
+}
+
+function verdictHtml(g, sbd, name) {
+  return `<div class="verdict"><div class="ring"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 6 C76 4 95 22 94 50 C93 77 74 95 48 94 C22 93 5 74 7 48 C9 24 27 8 56 9" fill="none" stroke="var(--pen)" stroke-width="3" stroke-linecap="round"/></svg><b>${fmt(g.score)}</b></div>
+    <div><div class="v1">${g.correct}/${g.total} câu đúng</div><div class="v2">SBD ${esc(sbd)}${name ? ' · ' + esc(name) : ''}</div><div class="v2">${fmt(g.perQ, 3)} điểm/câu${Math.abs(g.raw - g.score) > 1e-9 ? `, trước làm tròn ${fmt(g.raw, 3)}` : ''}</div></div></div>`;
+}
+function chipsHtml(ex, answers, status, ctx) {
+  const isFlag = i => status[i] === 'uncertain' || status[i] === 'multi', isWrong = i => answers[i] !== ex.key[i];
+  const cnt = { all: answers.length, flag: answers.filter((_, i) => isFlag(i)).length, wrong: answers.filter((_, i) => isWrong(i)).length };
+  const f = cnt[S.filter] ? S.filter : 'all';
+  const bar = `<div class="filters" role="group" aria-label="Lọc câu">${[['all', 'Tất cả'], ['flag', 'Cần xem'], ['wrong', 'Sai']].map(([k, l]) => `<button class="fbtn" data-filter="${k}" aria-pressed="${f === k}"${cnt[k] ? '' : ' disabled'}>${l} ${cnt[k]}</button>`).join('')}</div>`;
+  const show = i => f === 'all' || (f === 'flag' ? isFlag(i) : isWrong(i)) || (S.picker && S.picker.ctx === ctx && S.picker.i === i);
+  return bar + `<div class="chips">${answers.map((a, i) => {
+    if (!show(i)) return '';
+    const k = ex.key[i]; const st = status[i] || 'ok';
+    let cls, s;
+    if (st === 'uncertain' && !a) { cls = 'unsure'; s = 'Mờ, cần xem'; }
+    else if (st === 'multi' && !a) { cls = 'bad'; s = 'Tô nhiều ô'; }
+    else if (!a) { cls = 'bad'; s = 'Bỏ trống'; }
+    else if (a === k) { cls = st === 'uncertain' ? 'unsure' : 'ok'; s = st === 'uncertain' ? 'Đúng, cần xem' : 'Đúng'; }
+    else { cls = st === 'uncertain' ? 'unsure' : 'bad'; s = 'Sai, đáp án ' + (k || '?'); }
+    return `<button class="chip ${cls}" data-chip="${i}" data-ctx="${ctx}"><b>${i + 1}. ${a || '—'}</b><span class="s">${s}</span></button>`;
+  }).join('')}</div>`;
+}
+function pickerHtml(i, cur) {
+  return `<div class="picker" role="group" aria-label="Sửa câu ${i + 1}"><span class="lbl">Câu ${i + 1}:</span>${OPTS.map(o => `<button class="bub" data-pick="${o}" aria-pressed="${cur === o}">${o}</button>`).join('')}<button class="btn" data-pick="none" style="padding:5px 10px">Trống</button><button class="iconbtn" data-pick="close" aria-label="Đóng">${ICON.x}</button></div>`;
+}
+
+/* ---------------- Scanning ---------------- */
+async function loadBitmap(file) {
+  try { return await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+  catch (e) {
+    const url = URL.createObjectURL(file);
+    try { const img = new Image(); img.src = url; await img.decode(); return img; } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
+  }
+}
+async function analyse(file, ex) {
+  const bmp = await loadBitmap(file);
+  const w0 = bmp.width || bmp.naturalWidth, h0 = bmp.height || bmp.naturalHeight;
+  const k = Math.min(1, 2000 / Math.max(w0, h0));
+  const w = Math.round(w0 * k), h = Math.round(h0 * k);
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(bmp, 0, 0, w, h);
+  const gray = OMR.toGray(ctx.getImageData(0, 0, w, h).data, w, h);
+  const res = OMR.scan(gray, { n: ex.n, digits: ex.digits, layoutVersion: ex.layoutVersion, examCode: ex.examCode });
+  return { res, canvas: c };
+}
+function startScan(files, mode) {
+  const ex = Store.get(S.examId);
+  if (!files.length || !ex) return;
+  S.review = { mode, files: [...files], idx: 0, ex: ex.id, loading: true };
+  S.picker = null;
+  render();
+  processCurrent();
+}
+async function processCurrent() {
+  const R = S.review, ex = Store.get(R.ex);
+  R.loading = true; R.result = null; R.error = null; R.edited = false; R.pickSbd = ''; S.filter = 'all'; renderReview();
+  await new Promise(r => setTimeout(r, 30));
+  try {
+    const { res, canvas } = await analyse(R.files[R.idx], ex);
+    R.canvas = canvas;
+    if (!res.ok) { R.error = res.error; R.errCode = res.code; }
+    else {
+      R.result = res;
+      R.answers = res.answers.map(a => a.opt);
+      R.status = res.answers.map(a => a.status);
+      R.sbd = res.sbd.status === 'ok' ? res.sbd.value : '';
+      R.sbdRaw = res.sbd.value;
+      R.edited = false;
+    }
+  } catch (e) { R.error = 'read'; }
+  R.loading = false; renderReview();
+}
+function drawOverlay(R, ex) {
+  const src = R.canvas, res = R.result;
+  const cv = $('#ov'); if (!cv || !src) return;
+  const k = Math.min(1, 1200 / src.width);
+  cv.width = Math.round(src.width * k); cv.height = Math.round(src.height * k);
+  const g = cv.getContext('2d');
+  g.drawImage(src, 0, 0, cv.width, cv.height);
+  if (!res) return;
+  const lw = Math.max(2, res.pxPerMm * k * 0.45), rad = res.pxPerMm * k * 2.6;
+  g.lineWidth = lw;
+  g.strokeStyle = 'rgba(194,24,91,.9)'; g.beginPath();
+  res.corners.forEach((p, i) => i ? g.lineTo(p.x * k, p.y * k) : g.moveTo(p.x * k, p.y * k)); g.closePath(); g.stroke();
+  const ring = (p, col, dash) => { g.setLineDash(dash ? [lw * 1.5, lw * 1.2] : []); g.strokeStyle = col; g.beginPath(); g.arc(p.x * k, p.y * k, rad, 0, Math.PI * 2); g.stroke(); };
+  res.answers.forEach((a, i) => {
+    const cur = R.answers[i], st = R.status[i];
+    const key = R.mode === 'key' ? null : ex.key[i];
+    if (cur) {
+      const p = a.pts[OPTS.indexOf(cur)];
+      ring(p, R.mode === 'key' ? '#C2185B' : (cur === key ? '#1F9D55' : '#D7261E'));
+    } else if (a.marked && a.marked.length) a.marked.forEach(m => ring(a.pts[m], st === 'uncertain' ? '#E0A100' : '#D7261E'));
+    if (st === 'uncertain' && cur) ring(a.pts[OPTS.indexOf(cur)], '#E0A100', true);
+    if (key && cur !== key) ring(a.pts[OPTS.indexOf(key)], '#1F9D55', true);
+  });
+  res.sbd.digits.forEach(d => { if (d.digit != null) ring(d.pts[d.digit], '#C2185B'); else d.pts.forEach((p, j) => { if (d.scores[j] > res.threshold * 0.6) ring(p, '#E0A100'); }); });
+  g.setLineDash([]);
+}
+function renderReview() {
+  const R = S.review, ex = Store.get(R.ex), app = $('#app');
+  const multi = R.files.length > 1 ? ` ${R.idx + 1}/${R.files.length}` : '';
+  const title = (R.mode === 'key' ? 'Quét đáp án' : 'Chấm bài') + multi;
+  let html = topbar(title, 'closeReview').replace('<claude-header class="topbar">', '<div class="topbar">').replace('</claude-header>', '</div>');
+  if (R.loading) { app.innerHTML = `<div class="review">${html}<div class="wrap"><div class="busy"><div class="spin"></div>Đang đọc bài…</div></div></div>`; return; }
+  const last = R.idx >= R.files.length - 1;
+  if (R.error) {
+    const msg = esc(R.error === 'markers'
+      ? 'Không thấy đủ 4 ô vuông đen ở góc khối phiếu. Chụp lại sao cho cả 4 ô nằm trong ảnh, đủ sáng và không bị che. Nếu đúng là phiếu của bài này mà vẫn lỗi, kiểm tra khối phiếu khi in có bị kéo méo tỉ lệ không.'
+      : R.error === 'examCode' ? 'Không đọc được mã bài ở cạnh dưới khối phiếu. Chụp lại sao cho cạnh dưới rõ nét, không bị che hoặc loá.'
+      : R.error === 'wrongExam' ? wrongExamMsg(R.errCode)
+      : 'Không mở được ảnh này. Chọn ảnh JPG hoặc PNG khác.');
+    app.innerHTML = `<div class="review">${html}<div class="wrap"><div class="photo"><canvas id="ov"></canvas></div><div class="note err">${msg}</div></div>
+      <div class="actions"><button class="btn" data-act="skip">${last ? 'Đóng' : 'Bỏ qua ảnh này'}</button><button class="btn primary" data-act="retake">${ICON.cam} Chụp lại</button></div></div>`;
+    drawOverlay(R, ex); placePicker(); return;
+  }
+  const res = R.result;
+  const flags = R.status.filter(s => s !== 'ok' && s !== 'blank').length;
+  let body = '';
+  if (R.mode === 'key') {
+    const blanks = R.answers.filter(a => !a).length;
+    body = `<div class="sheet"><h2>Đáp án đọc được</h2><p class="sub">Kiểm tra rồi chạm vào câu để sửa nếu cần.</p>
+      ${blanks ? `<div class="note warn">${blanks} câu chưa xác định (trống, tô nhiều ô hoặc mờ). Sửa trước khi dùng, hoặc dùng rồi nhập tay ở tab Đáp án.</div>` : ''}
+      <div class="chips">${R.answers.map((a, i) => `<button class="chip ${a ? (R.status[i] === 'uncertain' ? 'unsure' : 'ok') : 'unsure'}" data-chip="${i}" data-ctx="review"><b>${i + 1}. ${a || '—'}</b><span class="s">${a ? (R.status[i] === 'uncertain' ? 'Cần xem' : 'Đáp án') : (R.status[i] === 'multi' ? 'Tô nhiều ô' : R.status[i] === 'uncertain' ? 'Mờ' : 'Trống')}</span></button>`).join('')}</div>
+      ${S.picker && S.picker.ctx === 'review' ? pickerHtml(S.picker.i, R.answers[S.picker.i]) : ''}</div>`;
+    app.innerHTML = `<div class="review">${html}<div class="wrap"><div class="photo"><canvas id="ov"></canvas></div>${body}</div>
+      <div class="actions"><button class="btn" data-act="retake">${ICON.cam} Chụp lại</button><button class="btn primary" data-act="useKey">Dùng làm đáp án</button></div></div>`;
+    drawOverlay(R, ex); placePicker(); return;
+  }
+  const g = gradeAns(ex, R.answers);
+  const name = rosterName(ex, R.sbd);
+  const rid = R.sbd || null;
+  const existing = liveResult(ex, rid);
+  let sbdBlock = '';
+  if (!R.sbd) {
+    const opts = ex.roster.map(s => `<option value="${esc(s.sbd)}"${R.pickSbd === s.sbd ? ' selected' : ''}>${esc(s.sbd + ' – ' + s.name)}${liveResult(ex, s.sbd) ? ' (đã chấm)' : ''}</option>`).join('');
+    sbdBlock = `<div class="note warn">Không đọc được SBD (đọc được “${esc(R.sbdRaw)}”: ô trống, tô nhiều ô hoặc mờ). ${ex.roster.length ? 'Chọn học sinh:' : 'Nhập SBD:'}</div>
+      ${ex.roster.length ? `<select id="sbdSel" class="inp" style="margin-top:8px"><option value="">Chọn học sinh…</option>${opts}</select>` : `<input id="sbdInp" class="inp" style="margin-top:8px" inputmode="numeric" maxlength="${ex.digits}" placeholder="SBD ${ex.digits} chữ số" value="${esc(R.pickSbd || '')}">`}`;
+  } else if (ex.roster.length && !name) {
+    sbdBlock = `<div class="note warn">SBD ${esc(R.sbd)} không có trong danh sách lớp. Kiểm tra học sinh tô SBD có đúng không, hoặc vẫn lưu với SBD này.</div>`;
+  }
+  if (existing) sbdBlock += `<div class="note warn">SBD ${esc(R.sbd)} đã được chấm lúc ${new Date(existing.scannedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })} (${gradeResult(ex, existing).correct}/${ex.n} câu đúng). Lưu sẽ ghi đè kết quả cũ.</div>`;
+  body = `<div class="sheet">${verdictHtml(g, R.sbd || R.sbdRaw, name)}${sbdBlock}
+    ${flags ? `<div class="note warn">${flags} câu cần xem lại (tô mờ, tẩy chưa sạch hoặc tô nhiều ô). Chạm vào câu để sửa.</div>` : ''}
+    ${chipsHtml(ex, R.answers, R.status, 'review')}
+    ${S.picker && S.picker.ctx === 'review' ? pickerHtml(S.picker.i, R.answers[S.picker.i]) : ''}
+    <div class="legend"><span><i style="background:#1F9D55"></i>Đúng</span><span><i style="background:#D7261E"></i>Sai</span><span><i style="border:2px dashed #1F9D55"></i>Đáp án đúng</span><span><i style="background:#E0A100"></i>Cần xem</span></div></div>`;
+  app.innerHTML = `<div class="review">${html}<div class="wrap"><div class="photo"><canvas id="ov"></canvas></div>${body}</div>
+    <div class="actions"><button class="btn" data-act="skip">${last ? 'Bỏ qua' : 'Bỏ qua bài này'}</button><button class="btn primary" data-act="saveResult">${existing ? 'Ghi đè kết quả' : (last ? 'Lưu kết quả' : 'Lưu và bài tiếp')}</button></div></div>`;
+  drawOverlay(R, ex); placePicker();
+}
+// BR-OMR-019: unsaved changes on a review screen = a question edited by hand, or a student chosen / SBD typed.
+// Error screens (locating, exam code, decoding) have nothing to lose.
+function reviewDirty(R) { return !!R && !R.loading && !R.error && (!!R.edited || !!R.pickSbd); }
+function confirmDiscard() { return confirmBox('Bỏ các thay đổi chưa lưu?', 'Các chỉnh sửa trên bài này chưa được lưu và sẽ mất.', 'Bỏ thay đổi', true, { cancelLabel: 'Ở lại' }); }
+function nextOrClose() {
+  const R = S.review;
+  S.picker = null;
+  if (R.idx < R.files.length - 1) { R.idx++; processCurrent(); }
+  else { S.review = null; render(); }
+}
+
+/* ---------------- File outputs ---------------- */
+function crc32(buf) {
+  let c, crc = 0xFFFFFFFF;
+  for (let n = 0; n < buf.length; n++) { c = (crc ^ buf[n]) & 0xFF; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; crc = (crc >>> 8) ^ c; }
+  return (crc ^ 0xFFFFFFFF) >>> 0;
+}
+function withDpi(pngBuf, dpi) {
+  const ppm = Math.round(dpi / 0.0254);
+  const src = new Uint8Array(pngBuf);
+  const chunk = new Uint8Array(21);
+  const dv = new DataView(chunk.buffer);
+  dv.setUint32(0, 9); chunk.set([0x70, 0x48, 0x59, 0x73], 4); dv.setUint32(8, ppm); dv.setUint32(12, ppm); chunk[16] = 1;
+  dv.setUint32(17, crc32(chunk.subarray(4, 17)));
+  const at = 33; // after signature (8) + IHDR (25)
+  const out = new Uint8Array(src.length + 21);
+  out.set(src.subarray(0, at), 0); out.set(chunk, at); out.set(src.subarray(at), at + 21);
+  return out;
+}
+async function templatePng(ex) {
+  const L = OMR.layout(ex);
+  const svg = OMR.templateSVG(ex, tplTitle(ex));
+  const img = new Image();
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  await img.decode();
+  const pxmm = 300 / 25.4;
+  const c = document.createElement('canvas'); c.width = Math.round(L.W * pxmm); c.height = Math.round(L.H * pxmm);
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+  const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+  return new Blob([withDpi(await blob.arrayBuffer(), 300)], { type: 'image/png' });
+}
+function exportXlsx(ex) {
+  if (typeof XLSX === 'undefined') { toast('Chưa tải được thư viện Excel. Kiểm tra kết nối mạng rồi thử lại.'); return; }
+  const rows = resultsSorted(ex);
+  const head = ['STT', 'SBD', 'Họ và tên', 'Số câu đúng', 'Tổng số câu', 'Điểm', 'Điểm trước làm tròn', 'Câu sai', 'Câu cần xem lại', 'Thời gian chấm'];
+  for (let i = 1; i <= ex.n; i++) head.push('Câu ' + i);
+  const data = [head];
+  const perQ = new Array(ex.n).fill(0);
+  rows.forEach((r, idx) => {
+    const g = gradeResult(ex, r);
+    g.detail.forEach((ok, i) => { if (ok) perQ[i]++; });
+    const wrong = g.detail.map((ok, i) => ok ? null : i + 1).filter(Boolean).join(', ');
+    const unsure = (r.status || []).map((s, i) => (s === 'uncertain' || s === 'multi') ? i + 1 : null).filter(Boolean).join(', ');
+    data.push([idx + 1, r.sbd || '', rosterName(ex, r.sbd), g.correct, g.total, g.score, Math.round(g.raw * 1000) / 1000, wrong, unsure, new Date(r.scannedAt).toLocaleString('vi-VN'), ...r.answers.map(a => a || '')]);
+  });
+  const ws = XLSX.utils.aoa_to_sheet(data);
+  ws['!cols'] = [{ wch: 5 }, { wch: 8 }, { wch: 26 }, { wch: 11 }, { wch: 11 }, { wch: 7 }, { wch: 12 }, { wch: 22 }, { wch: 16 }, { wch: 18 }].concat(new Array(ex.n).fill({ wch: 6 }));
+  ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: data.length - 1, c: head.length - 1 } }) };
+  const ws2 = XLSX.utils.aoa_to_sheet([['Câu', 'Đáp án', 'Số bài đúng', 'Tỉ lệ đúng']].concat(ex.key.map((k, i) => [i + 1, k || '', perQ[i], rows.length ? Math.round(perQ[i] / rows.length * 1000) / 10 + '%' : ''])));
+  ws2['!cols'] = [{ wch: 6 }, { wch: 8 }, { wch: 12 }, { wch: 11 }];
+  const ws3 = XLSX.utils.aoa_to_sheet([['Bài kiểm tra', ex.name], ['Lớp', ex.className || ''], ['Số câu', ex.n], ['Điểm tối đa', ex.points], ['Điểm mỗi câu', Math.round(ex.points / ex.n * 10000) / 10000], ['Làm tròn', 'Đến ' + String(roundStep(ex)).replace('.', ',')], ['Cách tính', 'Điểm = số câu đúng × (điểm tối đa / số câu), làm tròn đến ' + String(roundStep(ex)).replace('.', ',')], ['Xuất lúc', new Date().toLocaleString('vi-VN')]]);
+  ws3['!cols'] = [{ wch: 14 }, { wch: 50 }];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Kết quả');
+  XLSX.utils.book_append_sheet(wb, ws2, 'Thống kê theo câu');
+  XLSX.utils.book_append_sheet(wb, ws3, 'Thông tin');
+  const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+  saveFile(slug(ex.name + (ex.className ? '-' + ex.className : '')) + '-ket-qua.xlsx', new Blob([buf]));
+}
+
+/* ---------------- Events ---------------- */
+let pendingFileMode = null;
+function openPicker(capture, mode) { pendingFileMode = mode; const el = capture ? $('#fileCapture') : $('#filePick'); el.value = ''; el.click(); }
+// Keep the chosen student / typed SBD in review state so re-renders keep it and BR-OMR-019 can see it.
+['input', 'change'].forEach(type => document.addEventListener(type, e => {
+  if (S.review && (e.target.id === 'sbdSel' || e.target.id === 'sbdInp')) S.review.pickSbd = e.target.value;
+}));
+['#fileCapture', '#filePick'].forEach(sel => $(sel).addEventListener('change', e => {
+  const files = [...e.target.files]; if (!files.length) return;
+  if (S.review && pendingFileMode === 'retake') { S.review.files[S.review.idx] = files[0]; processCurrent(); return; }
+  startScan(pendingFileMode === 'key' ? files.slice(0, 1) : files, pendingFileMode === 'key' ? 'key' : 'grade');
+}));
+
+document.addEventListener('keydown', e => {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-open],[data-detail]')) { e.preventDefault(); e.target.click(); }
+});
+document.addEventListener('click', async e => {
+  const t = e.target.closest('button,[data-open],[data-detail]'); if (!t) return;
+  const ex = Store.get(S.examId);
+  if (t.dataset.open) { S.view = 'exam'; S.examId = t.dataset.open; S.tab = nextHint(Store.get(S.examId)).tab; S.detail = null; S.picker = null; render(); window.scrollTo(0, 0); return; }
+  if (t.dataset.filter) { S.filter = t.dataset.filter; S.picker = null; if (S.review) renderReview(); else render(); return; }
+  if (t.dataset.tab) { S.tab = t.dataset.tab; S.detail = null; S.picker = null; render(); return; }
+  if (t.dataset.detail) { S.detail = t.dataset.detail; S.picker = null; S.filter = 'all'; render(); window.scrollTo(0, 0); return; }
+  if (t.dataset.key != null && ex) {
+    const i = +t.dataset.key, o = t.dataset.opt;
+    ex.key[i] = ex.key[i] === o ? null : o; Store.saveConfig(ex, ['key']);
+    const row = t.parentElement; row.querySelectorAll('.bub').forEach(b => b.setAttribute('aria-pressed', ex.key[i] === b.dataset.opt));
+    const miss = keyMissing(ex);
+    const note = $('.sheet .note'); if (note) { note.className = 'note ' + (miss ? 'warn' : 'ok'); note.textContent = miss ? `Còn ${miss} câu chưa có đáp án. Cần đủ đáp án trước khi chấm.` : `Đã có đủ ${ex.n} đáp án.`; }
+    const tab = document.querySelector('[data-tab="dapan"]'); if (tab) tab.innerHTML = tabInner('dapan', ex);
+    return;
+  }
+  if (t.dataset.chip != null && !t.disabled) {
+    const i = +t.dataset.chip, ctx = t.dataset.ctx;
+    S.picker = S.picker && S.picker.i === i && S.picker.ctx === ctx ? null : { i, ctx };
+    if (ctx === 'review') renderReview(); else render();
+    const p = $('.picker'); if (p) p.scrollIntoView({ block: 'nearest' });
+    return;
+  }
+  if (t.dataset.pick) {
+    const v = t.dataset.pick, P = S.picker;
+    if (v !== 'close' && P) {
+      const val = v === 'none' ? null : v;
+      if (P.ctx === 'review') { const R = S.review, st = val ? 'ok' : 'blank'; if (R.answers[P.i] !== val || R.status[P.i] !== st) { R.answers[P.i] = val; R.status[P.i] = st; R.edited = true; } }   // re-picking the same value is not a change (BR-OMR-019)
+      else if (P.ctx === 'detail' && ex) { const r = liveResult(ex, S.detail); if (r) { r.answers[P.i] = val; r.status = r.status || []; r.status[P.i] = val ? 'ok' : 'blank'; r.flags = r.status.filter(s => s === 'uncertain' || s === 'multi').length; r.edited = true; r.modifiedAt = Date.now(); Store.saveResult(ex, S.detail); } }
+    }
+    S.picker = null;
+    if (S.review) renderReview(); else render();
+    return;
+  }
+  const act = t.dataset.act; if (!act) return;
+  switch (act) {
+    case 'home': S.view = 'home'; S.examId = null; S.detail = null; render(); break;
+    case 'new': S.view = 'new'; render(); setTimeout(() => $('#fName') && $('#fName').focus(), 0); break;
+    case 'createExam': {
+      const f = readForm(); if (f.err) { toast(f.err); break; }
+      const code = pickCode(); if (code == null) { toast(ERR_EXM_409_02); break; }
+      const exam = { id: uid(), ...f, key: new Array(f.n).fill(null), roster: [], results: {}, examCode: code, layoutVersion: 2, createdAt: Date.now() };
+      Store.create(exam); S.view = 'exam'; S.examId = exam.id; S.tab = 'phieu'; render(); window.scrollTo(0, 0); toast('Đã tạo bài kiểm tra. Tải khối phiếu để chèn vào đề.'); break;
+    }
+    case 'saveForm': {
+      const f = readForm(); if (f.err) { toast(f.err); break; }
+      const layoutChanged = f.n !== ex.n || f.digits !== ex.digits;
+      const newCode = layoutChanged ? pickCode() : null;
+      if (layoutChanged && newCode == null) { toast(ERR_EXM_409_02); break; }
+      const nRes = liveCount(ex);
+      if (layoutChanged && nRes) {
+        const ok = await confirmBox('Đổi số câu hoặc số chữ số SBD?', `Khối phiếu sẽ thay đổi, phiếu đã in theo bố cục cũ không quét được nữa. ${nRes} kết quả đã chấm sẽ bị xoá.`, 'Đổi và xoá kết quả', true);
+        if (!ok) break;
+        ex.results = {};
+      }
+      const replaceDoc = layoutChanged && nRes > 0;
+      const before = clone(CONFIG_FIELDS.map(k => ex[k]));
+      if (f.n !== ex.n) ex.key = Array.from({ length: f.n }, (_, i) => ex.key[i] || null);
+      if (f.digits !== ex.digits) ex.roster = ex.roster.map(s => ({ ...s, sbd: s.sbd.slice(-f.digits).padStart(f.digits, '0') }));
+      Object.assign(ex, f);
+      if (layoutChanged) { ex.examCode = newCode; ex.layoutVersion = 2; if (ex.cloneSeq != null) ex.cloneSeq = null; }
+      const changed = CONFIG_FIELDS.filter((k, i) => !same(before[i], ex[k]));
+      if (replaceDoc) Store.replace(ex); else if (changed.length) Store.saveConfig(ex, changed);
+      render(); toast(layoutChanged ? 'Đã lưu. Tải lại khối phiếu mới để in.' : 'Đã lưu thay đổi.'); break;
+    }
+    case 'delExam': {
+      const ok = await confirmBox('Xoá bài kiểm tra?', `“${ex.name}” cùng đáp án, danh sách lớp và kết quả sẽ bị xoá và không khôi phục được.`, 'Xoá', true);
+      if (!ok) break;
+      await Store.remove(ex.id); S.view = 'home'; S.examId = null; render(); toast('Đã xoá bài kiểm tra.'); break;
+    }
+    case 'dlPng': { try { saveFile(slug(ex.name) + '-phieu-tra-loi.png', await templatePng(ex)); } catch (err) { toast('Không tạo được ảnh PNG. Thử tải SVG.'); } break; }
+    case 'dlSvg': saveFile(slug(ex.name) + '-phieu-tra-loi.svg', OMR.templateSVG(ex, tplTitle(ex))); break;
+    case 'saveRoster': {
+      const { out, errs } = parseRoster($('#rosterTxt').value, ex.digits);
+      const msg = $('#rosterMsg');
+      if (errs.length) { msg.innerHTML = `<div class="note err">${errs.slice(0, 5).map(esc).join('<br>')}${errs.length > 5 ? `<br>và ${errs.length - 5} lỗi khác` : ''}</div>`; break; }
+      ex.roster = out; Store.saveConfig(ex, ['roster']); toast(`Đã lưu ${out.length} học sinh.`); render(); break;
+    }
+    case 'scanKey': openPicker(true, 'key'); break;
+    case 'pickKey': openPicker(false, 'key'); break;
+    case 'capture': openPicker(true, 'grade'); break;
+    case 'pick': openPicker(false, 'grade'); break;
+    case 'retake': openPicker(true, 'retake'); break;
+    case 'closeReview': if (reviewDirty(S.review) && !(await confirmDiscard())) break; S.review = null; S.picker = null; render(); break;
+    case 'skip': if (reviewDirty(S.review) && !(await confirmDiscard())) break; nextOrClose(); break;
+    case 'useKey': {
+      const R = S.review; const exK = Store.get(R.ex);
+      const hasRes = liveCount(exK);
+      if (hasRes && exK.key.some(Boolean)) {
+        const ok = await confirmBox('Thay đáp án?', `Đáp án hiện tại sẽ được thay bằng đáp án vừa quét. Điểm của ${hasRes} bài đã chấm sẽ được tính lại.`, 'Thay đáp án');
+        if (!ok) break;
+      }
+      exK.key = R.answers.slice(); Store.saveConfig(exK, ['key']);
+      S.review = null; S.picker = null; S.tab = 'dapan'; render(); toast('Đã cập nhật đáp án.'); break;
+    }
+    case 'saveResult': {
+      const R = S.review; const exR = Store.get(R.ex);
+      let sbd = R.sbd;
+      if (!sbd) {
+        const sel = $('#sbdSel'), inp = $('#sbdInp');
+        if (sel) sbd = sel.value;
+        if (inp) { sbd = inp.value.replace(/\D/g, ''); if (sbd) sbd = sbd.padStart(exR.digits, '0'); }
+        if (!sbd) { toast(sel ? 'Chọn học sinh trước khi lưu.' : 'Nhập SBD trước khi lưu.'); break; }
+        if (liveResult(exR, sbd)) { const ok = await confirmBox('Ghi đè kết quả?', `SBD ${sbd} đã có kết quả. Lưu sẽ ghi đè kết quả cũ.`, 'Ghi đè'); if (!ok) break; }
+      }
+      const status = R.status.slice(), now = Date.now();
+      exR.results[sbd] = { sbd, answers: R.answers.slice(), status, flags: status.filter(s => s === 'uncertain' || s === 'multi').length, scannedAt: now, modifiedAt: now, deletedAt: null, edited: R.edited };
+      Store.saveResult(exR, sbd);
+      const g = gradeAns(exR, R.answers);
+      toast(`Đã lưu SBD ${sbd}: ${fmt(g.score)} điểm.`);
+      nextOrClose(); break;
+    }
+    case 'closeDetail': S.detail = null; S.picker = null; render(); break;
+    case 'delResult': {
+      const ok = await confirmBox('Xoá kết quả này?', 'Bài sẽ cần chấm lại nếu muốn có điểm.', 'Xoá', true);
+      if (!ok) break;
+      Store.deleteResult(ex, S.detail); S.detail = null; render(); break;
+    }
+    case 'xlsx': exportXlsx(ex); break;
+  }
+});
+
+render();
+Store.init();
+// CR-2026-010 §3.4: on this browser only, ask it not to evict the data. The answer is never shown.
+if (!inClaude() && navigator.storage && navigator.storage.persist) navigator.storage.persisted().then(ok => ok || navigator.storage.persist()).catch(() => {});
+})();
+</script>
+</body>
+</html>

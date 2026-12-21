@@ -1,0 +1,14 @@
+{
+  "name": "cham-trac-nghiem",
+  "version": "1.2.0-dev",
+  "private": true,
+  "description": "Bộ kiểm thử của web app Chấm trắc nghiệm bằng camera (app là index.html, không cần build)",
+  "scripts": {
+    "test": "node tests/run-all.js",
+    "test:sim": "node tests/sim/run-sim.js --check"
+  },
+  "devDependencies": {
+    "playwright": "1.66.1",
+    "xlsx": "0.18.5"
+  }
+}

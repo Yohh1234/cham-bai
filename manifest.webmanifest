@@ -1,0 +1,16 @@
+{
+  "name": "Chấm trắc nghiệm bằng camera",
+  "short_name": "Chấm bài",
+  "description": "Chấm bài trắc nghiệm bằng camera điện thoại cho giáo viên.",
+  "lang": "vi",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#FFF5F8",
+  "theme_color": "#FFF5F8",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
