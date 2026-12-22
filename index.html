@@ -105,6 +105,8 @@ label.f{display:block;font-size:14px;font-weight:500;margin:12px 0 6px}
 input.inp,select.inp{height:48px;line-height:1.25}
 select.inp{-webkit-appearance:none;appearance:none;padding-top:0;padding-bottom:0;padding-right:40px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 14px center;background-size:18px}
 .grid2>div{display:flex;flex-direction:column;justify-content:flex-end}
+/* Hai nút cạnh nhau: nhãn một nút xuống 2 dòng thì nút kia cao theo, đáy và đỉnh thẳng hàng */
+.row>.btn{align-self:stretch;text-align:center}
 
 .btn{border:1.5px solid var(--ink);background:var(--paper);border-radius:12px;padding:11px 18px;font-weight:700;font-size:15px;display:inline-flex;align-items:center;gap:8px;justify-content:center;min-height:44px}
 .btn:hover{background:var(--primary-soft)}
@@ -161,7 +163,7 @@ table.t tr.click:hover td{background:var(--primary-soft)}
 .scroll-x{overflow-x:auto}
 .score-s{font-family:var(--hand);font-size:24px;color:var(--pen);line-height:1}
 .flag{display:inline-block;font-size:12px;font-weight:700;border-radius:6px;padding:0 6px;background:var(--amber-soft);color:var(--amber);border:1px dashed var(--amber)}
-.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:0;margin-bottom:14px;border-top:2px solid var(--ink)}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:0;margin:12px 0 14px;border-top:2px solid var(--ink)}
 .stat{padding:10px 4px;border-bottom:1px solid var(--rule)}
 .stat b{display:block;font-size:22px;font-weight:700;line-height:1.2}
 .stat span{font-size:13px;color:var(--muted)}
@@ -1062,7 +1064,31 @@ function render() {
   else app.innerHTML = renderExam(ex);
   if (ex) afterExam(ex);
   afterRender();
+  syncHistory();
 }
+// Nút Back của trình duyệt và cử chỉ vuốt lùi: quay lại trong app thay vì rời trang.
+// Chỉ bản GitHub; bản artifact giữ như 1.2-dev.
+const NAV = { armed: false, skip: 0 };
+function syncHistory() {
+  if (inClaude()) return;
+  try {
+    const deep = !!S.review || S.view !== 'home';
+    if (deep && !NAV.armed) { history.pushState({ omr: 1 }, ''); NAV.armed = true; }
+    else if (!deep && NAV.armed) { NAV.armed = false; NAV.skip++; history.back(); }
+  } catch (e) {}
+}
+window.addEventListener('popstate', async () => {
+  if (NAV.skip) { NAV.skip--; return; }
+  if (inClaude()) return;
+  NAV.armed = false;
+  if (S.dialog) { const d = S.dialog; S.dialog = null; renderDialog(); d.res(false); syncHistory(); return; }
+  if (S.review) {
+    syncHistory();
+    if (reviewDirty(S.review) && !(await confirmDiscard())) return;
+    S.review = null; S.picker = null; render(); return;
+  }
+  if (S.view !== 'home') { S.view = 'home'; S.examId = null; S.detail = null; S.picker = null; render(); }
+});
 function afterRender() {
   placePicker();
   const st = document.querySelector('.tabs .tab[aria-selected="true"]');
@@ -1357,6 +1383,7 @@ function drawOverlay(R, ex) {
   g.setLineDash([]);
 }
 function renderReview() {
+  syncHistory();
   const R = S.review, ex = Store.get(R.ex), app = $('#app');
   const multi = R.files.length > 1 ? ` ${R.idx + 1}/${R.files.length}` : '';
   const title = (R.mode === 'key' ? 'Quét đáp án' : 'Chấm bài') + multi;

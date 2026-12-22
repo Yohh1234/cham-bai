@@ -195,3 +195,50 @@ test('AC-RPT-08 bản artifact không có downloads: vẫn báo ERR-RPT-503-02 n
   assert.equal(dl, 0); assert.equal(await page.evaluate(() => window.__persist), 0);
   await ctx.close();
 });
+
+// Phản hồi thử trên iPhone 2026-12-22: nút Back của trình duyệt (và vuốt lùi) phải quay lại trong app, không làm trang "đơ".
+const atHome = page => page.waitForFunction(() => !document.querySelector('.review') && !document.querySelector('.tabs') && document.querySelector('.exam-item'));
+const back = page => page.evaluate(() => history.back());
+
+test('Back trình duyệt: từ bài, từ form tạo bài về danh sách; quay lại bằng nút trong app không để lại bước Back thừa', async () => {
+  const { ctx, page, log } = await open({ exams: [EX] });
+  const url = page.url();
+  await H.openExam(page, EX.name); await page.waitForSelector('.tabs');
+  await back(page); await atHome(page);
+  assert.equal(page.url(), url);
+  await page.click('[data-act="new"]'); await page.waitForSelector('#fName');
+  await back(page); await atHome(page);
+  await H.openExam(page, EX.name); await page.waitForSelector('.tabs');
+  await page.click('.topbar [data-act="home"]'); await atHome(page);
+  await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(() => history.state), null, 'ở danh sách: Back tiếp theo rời trang, không bấm hụt');
+  assert.deepEqual(log.errors, []);
+  await ctx.close();
+});
+
+test('Back trình duyệt khi đang xem bài vừa chụp: đóng màn xem bài, về bài kiểm tra; Back lần nữa về danh sách', async () => {
+  const { ctx, page, log } = await open({ exams: [EX] });
+  await H.openExam(page, EX.name);
+  await H.scanSheet(page, cfg, '003', KEY);
+  await back(page);
+  await page.waitForFunction(() => !document.querySelector('.review') && document.querySelector('.tabs'));
+  assert.equal(Object.keys(JSON.parse(await page.evaluate(() => localStorage.getItem('omr-exams-v1')))[0].results).length, 2, 'không tự lưu bài đang xem');
+  await back(page); await atHome(page);
+  assert.deepEqual(log.errors, []);
+  await ctx.close();
+});
+
+test('Hai nút cạnh nhau cao bằng nhau; nút Xuất Excel không chạm vạch dưới tiêu đề', async () => {
+  const { ctx, page } = await open({ exams: [EX] });
+  await H.openExam(page, EX.name);
+  const same = async (a, b) => {
+    const [x, y] = [await page.locator(a).boundingBox(), await page.locator(b).boundingBox()];
+    assert.ok(Math.abs(x.y - y.y) < 1 && Math.abs(x.height - y.height) < 1, `${a} ${JSON.stringify(x)} / ${b} ${JSON.stringify(y)}`);
+  };
+  await H.tab(page, 'Phiếu'); await same('[data-act="dlPng"]', '[data-act="dlSvg"]');
+  await H.tab(page, 'Đáp án'); await same('[data-act="scanKey"]', '[data-act="pickKey"]');
+  await H.tab(page, 'Kết quả');
+  const btn = await page.locator('[data-act="xlsx"]').boundingBox(), st = await page.locator('.stats').boundingBox();
+  assert.ok(st.y - (btn.y + btn.height) >= 8, `khoảng cách ${st.y - (btn.y + btn.height)}px`);
+  await ctx.close();
+});
