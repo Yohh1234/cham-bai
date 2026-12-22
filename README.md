@@ -2,7 +2,7 @@
 
 Web app giúp giáo viên chấm bài trắc nghiệm A–D bằng camera điện thoại: tạo khối phiếu tô để chèn vào đề, chụp bài làm, xem điểm và xuất Excel.
 
-**Mở app:** `https://{TEN-TAI-KHOAN}.github.io/{TEN-REPO}/`
+**Mở app:** https://yohh1234.github.io/cham-bai/
 
 ## Dành cho giáo viên
 
@@ -60,11 +60,11 @@ npm test
 `npm test` chạy 4 lượt H1 (390×844 và 1280×800, có và không có kho tài khoản giả lập) và bộ ảnh mô phỏng TC-SCN-901.
 
 ### Đưa lên GitHub Pages
-1. Tạo tài khoản GitHub riêng cho app và một repo **public** trống. Tài khoản này không bật Pages cho repo nào khác: các trang cùng `{TEN-TAI-KHOAN}.github.io` đọc được dữ liệu trình duyệt của nhau.
+1. Tạo tài khoản GitHub riêng cho app và một repo **public** trống. Tài khoản này không bật Pages cho repo nào khác: các trang cùng `yohh1234.github.io` đọc được dữ liệu trình duyệt của nhau.
 2. Trong repo: **Settings → Pages → Source: GitHub Actions**. Làm bước này trước khi push.
-3. Thay `{TEN-TAI-KHOAN}` và `{TEN-REPO}` ở link đầu file này, commit, rồi chạy:
+3. Chạy:
    ```
-   git remote add origin https://github.com/{TEN-TAI-KHOAN}/{TEN-REPO}.git
+   git remote add origin https://github.com/Yohh1234/cham-bai.git
    git push -u origin main
    ```
 4. Xem tiến độ ở tab **Actions**. Test hỏng thì trang cũ được giữ nguyên.
