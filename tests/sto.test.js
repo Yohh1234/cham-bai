@@ -93,6 +93,8 @@ for (const [choice, expect] of [['Khôi phục', 'restored'], ['Bỏ', 'discarde
       assert.ok(doc && doc.results['001'], 'bài được ghi lại lên tài khoản');
       assert.equal(doc.syncedOnce, undefined, 'cờ syncedOnce chỉ lưu cục bộ');
       const B = await h.device('B'); await H.waitReady(B.page);
+      // Máy CI chậm: .busy có thể chưa kịp hiện khi waitReady chạy, nên chờ đến khi bài xuất hiện.
+      await B.page.locator('.exam-item', { hasText: NAME }).first().waitFor({ timeout: 8000 }).catch(() => {});
       assert.equal(await B.page.locator('.exam-item', { hasText: NAME }).count(), 1, 'xuất hiện trên thiết bị khác');
     } else {
       assert.equal(h.store.get(ID), undefined, 'không ghi lên tài khoản');
