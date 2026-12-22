@@ -41,21 +41,15 @@ jobs:
       - if: ${{ matrix.sim }}
         run: node tests/sim/run-sim.js --check
 
-  deploy:
+  # Đóng gói và triển khai tách 2 job (mẫu chuẩn của GitHub): nếu cùng một job,
+  # deploy-pages có thể chưa thấy gói vừa tải lên.
+  build:
     needs: test
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      pages: write
-      id-token: write
       contents: read
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    concurrency:
-      group: pages
-      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7
       - name: Chỉ lấy các file của app, không đưa tests lên trang
@@ -66,5 +60,21 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+      actions: read
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
       - id: deployment
         uses: actions/deploy-pages@v5
